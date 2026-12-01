@@ -160,7 +160,7 @@ async function openStored(id, meta) {
 }
 // older saved papers are brought up to the current format; nothing is dropped
 function migrateDoc(d) {
-  d.text ||= {}; d.fit ||= {}; d.strokes ||= {}; d.dirty ||= {}; d.seq ||= 0; d.flags ||= {};
+  d.text ||= {}; d.fit ||= {}; d.strokes ||= {}; d.dirty ||= {}; d.seq ||= 0; d.flags ||= {}; d.edits ||= {};
   if (!d.pdf) d.pdf = d.id;
   for (const arr of Object.values(d.strokes)) for (const s of arr || []) { s.id ||= rid8(); s.t ||= "pen"; delete s._live; }
   for (const [k, f] of Object.entries(d.fit)) if (typeof f !== "object") delete d.fit[k];
@@ -639,7 +639,7 @@ async function findQuestions() {
     if (P.hasText && pdf) { try { items = await textWithFonts(i); } catch (e) { console.warn(e); } }
     const role = smxPage(i);
     // a cover or contents page has no questions; a paper of several topics numbers each topic's questions afresh
-    pages.push({ w: P.w, h: P.h, items: role && /^(cover|contents|ms)$/.test(role.role) ? [] : items, ...smxPre(i) });
+    pages.push({ w: P.w, h: P.h, items: role && /^(cover|contents|ms|blank)$/.test(role.role) ? [] : items, ...smxPre(i) });
   }
   const found = Questions.detect(pages);
   doc.pages.forEach((P, p) => { if (needsQuestions(P)) { P.qs = found[p] || []; P.qv = QV; if (canEdit()) emit("page:" + p); } });
@@ -1302,6 +1302,7 @@ function tracePath(ctx, pts, k, ox = 0, oy = 0) {
   if (pts.length > 1) ctx.lineTo((pts[pts.length - 1][0] - ox) * k, (pts[pts.length - 1][1] - oy) * k);
 }
 function drawStroke(ctx, s, pts, k, ox = 0, oy = 0) {
+  if (s.t === "img") { if (window.Studio) Studio.drawImage(ctx, s, pts, k, ox, oy); return; }
   if (s.sh) {                                     // a snapped shape or a ruled line: straight segments, sharp corners
     ctx.save(); ctx.globalAlpha = s.t === "hl" ? 0.35 : 1; ctx.strokeStyle = s.c; ctx.lineWidth = s.w * k; ctx.lineCap = s.t === "hl" ? "butt" : "round"; ctx.lineJoin = s.t === "hl" ? "miter" : "round";
     ctx.beginPath(); pts.forEach((q, i) => { const x = (q[0] - ox) * k, y = (q[1] - oy) * k; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (pts.length === 1) ctx.lineTo((pts[0][0] - ox) * k + 0.01, (pts[0][1] - oy) * k);
@@ -1412,7 +1413,8 @@ function drawInk(p) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, v.ink.width, v.ink.height);
   const S = doc.strokes[p] || [];
   const hid = inkSel && inkSel.moving && inkSel.p === p ? inkSel.ids : null;   // being dragged: drawn on the overlay instead
-  for (const pass of ["hl", "pen"]) for (const s of S) if ((s.t === "hl") === (pass === "hl") && !(hid && hid.has(s.id))) drawStroke(ctx, s, s._live || dispPts(p, s), k);
+  for (const s of S) if (s.t === "img" && !(hid && hid.has(s.id))) drawStroke(ctx, s, dispPts(p, s), k);         // pictures first, under the writing
+  for (const pass of ["hl", "pen"]) for (const s of S) if (s.t !== "img" && (s.t === "hl") === (pass === "hl") && !(hid && hid.has(s.id))) drawStroke(ctx, s, s._live || dispPts(p, s), k);
   if (inkSel && inkSel.p === p && !inkSel.moving) placeInkSel();
 }
 function hitRegion(p, x, y) {
@@ -1428,6 +1430,7 @@ function bindInk(p, v) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.pointerType === "pen") sawPen();
     if (tool === "select") { selDown(p, e); return; }
+    if ((tool === "edit" || tool === "snip") && window.Studio) { Studio.pointerDown(p, e, tool); return; }
     if (tool === "compass" && Geo.compassDown(p, e)) return;
     const p0 = pos(e);
     // Text and Smart: a click inside the answer you're typing in places the cursor, drag selects text.
@@ -1439,7 +1442,16 @@ function bindInk(p, v) {
     if (!a && tool === "text" && e.pointerType !== "touch") { const r = hitRegion(p, p0[0], p0[1]); if (r && r._el) { r._el.focus({ preventScroll: true }); a = r._el; } }
     if (tool === "text" && e.pointerType !== "touch" && !a) {    // Text never draws: clicking empty paper leaves the box you're in,
       e.preventDefault(); const f = document.activeElement;           // or, when you're in none, looks for a missed answer space there
-      if (f && f.classList.contains("ans")) f.blur(); else addSpaceAt(p, p0);
+      if (f && f.classList.contains("ans")) { f.blur(); st = null; return; }
+      const now = performance.now(), L = blankRun;
+      if (L && L.p === p && now - L.t < 420 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < 10) {    // second press: drag out an area to search
+        clearTimeout(L.timer); blankRun = null;
+        try { v.ink.setPointerCapture(e.pointerId); } catch (err) {}
+        const el = document.createElement("div"); el.className = "rubber areasearch"; v.el.appendChild(el);
+        st = { id: e.pointerId, area: true, start: p0, end: p0, el };
+        return;
+      }
+      blankRun = { p, t: now, x: e.clientX, y: e.clientY, timer: setTimeout(() => { blankRun = null; addSpaceAt(p, p0); }, 330) };
       st = null; return;
     }
     if (textish && a && e.pointerType !== "touch") {
@@ -1465,6 +1477,7 @@ function bindInk(p, v) {
     if (!st && e.pointerType === "pen" && !e.buttons) { if (tool !== "text" && tool !== "select") showHover(p, pos(e)); return; }   // Pencil hovering above the screen
     if (!st || e.pointerId !== st.id) return;
     if (st.select) { setSel(st.select, st.anchor, offsetAt(st.select, e.clientX, e.clientY)); return; }
+    if (st.area) { const q = pos(e), s0 = st.start; st.end = q; Object.assign(st.el.style, { left: Math.min(s0[0], q[0]) * zoom + "px", top: Math.min(s0[1], q[1]) * zoom + "px", width: Math.abs(q[0] - s0[0]) * zoom + "px", height: Math.abs(q[1] - s0[1]) * zoom + "px" }); return; }
     const q = pos(e);
     if (!st.moved && Math.hypot(q[0] - st.start[0], q[1] - st.start[1]) * zoom > 4) {
       st.moved = true;
@@ -1526,6 +1539,8 @@ function bindInk(p, v) {
   const endStroke = e => {
     if (!st || e.pointerId !== st.id) return;
     if (st.select) { st = null; return; }
+    if (st.area) { const a = st; st = null; a.el.remove(); const x0 = Math.min(a.start[0], a.end[0]), x1 = Math.max(a.start[0], a.end[0]), y0 = Math.min(a.start[1], a.end[1]), y1 = Math.max(a.start[1], a.end[1]);
+      if (x1 - x0 < 12 && y1 - y0 < 8) addSpaceAt(p, a.start); else searchArea(p, { x0, x1, y0, y1 }); return; }
     if (st.type === "touch" && performance.now() - multiTouch.last < 600) { st = null; return; }   // part of a two/three-finger tap
     const tapped = !st.moved && performance.now() - st.t0 < 500;
     const drawOnly = tool === "pen" || tool === "hl" || tool === "eraser";
@@ -1556,7 +1571,7 @@ function bindInk(p, v) {
     if (document.activeElement && document.activeElement.classList.contains("ans")) document.activeElement.blur();
     if (tool === "eraser") { s.erasing = true; eraseAt(p, p0, s.erased); return; }
     doc.strokes[p] = doc.strokes[p] || [];
-    s.stroke = tool === "hl" ? { id: rid8(), t: "hl", c: "#f2d21b", w: 9, pts: [], _live: [p0] } : { id: rid8(), t: "pen", c: colour, w: width, pts: [], _live: [p0] };
+    s.stroke = tool === "hl" ? { id: rid8(), t: "hl", c: (window.Studio && Studio.hl.c) || "#f2d21b", w: (window.Studio && Studio.hl.w) || 9, pts: [], _live: [p0] } : { id: rid8(), t: "pen", c: colour, w: width, pts: [], _live: [p0] };
     s.edge = Geo.edgeAt(p, p0);                                    // starting on the protractor's edge: draw along it
     if (s.edge) { s.stroke.sh = 1; s.stroke._live = Geo.edgePoints(s.edge, p0, p0); }
     else if (tool !== "hl" && s.type === "pen" && e) s.stroke._pr = [e.pressure];
@@ -1565,7 +1580,45 @@ function bindInk(p, v) {
 }
 // ---- Text tool on blank paper: there should be an answer space here. Look at the page again for one that was
 // missed (a faint line, a box …); failing that, fit a space to the blank area around the click ----
-let addingSpace = false;
+let addingSpace = false, blankRun = null;
+// ---- Text tool, double-click and drag on the paper: look hard for answer spaces inside that area (faint lines are
+// darkened first and everything outside it is ignored); when there are none, the area itself becomes a box ----
+async function searchArea(p, A) {
+  if (addingSpace || !canEdit() || boxMode) return;
+  const P = doc.pages[p], R = { x0: clamp(A.x0, 0, P.w), x1: clamp(A.x1, 0, P.w), y0: clamp(src(p, A.y0), 0, P.h), y1: clamp(src(p, A.y1), 0, P.h) };
+  if (R.y1 - R.y0 < 6) return;
+  addingSpace = true; busy(true, "Looking for answer spaces in that area…");
+  try {
+    const page = await pdf.getPage(p + 1), vp = page.getViewport({ scale: 1 }), S = Detect.S, vp2 = page.getViewport({ scale: S });
+    const c = document.createElement("canvas"); c.width = Math.ceil(vp2.width); c.height = Math.ceil(vp2.height);
+    const ctx = c.getContext("2d", { willReadFrequently: true }); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp2 }).promise;
+    let tc = null; try { tc = await page.getTextContent(); } catch (e) {}
+    // white out everything outside the area, and darken pale ink inside it so faint printed lines count
+    const im = ctx.getImageData(0, 0, c.width, c.height), d = im.data, X0 = Math.floor(R.x0 * S), X1 = Math.ceil(R.x1 * S), Y0 = Math.floor(R.y0 * S), Y1 = Math.ceil(R.y1 * S);
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      const i = (y * c.width + x) * 4;
+      if (x < X0 || x > X1 || y < Y0 || y > Y1) { d[i] = d[i + 1] = d[i + 2] = 255; continue; }
+      const g = (d[i] + d[i + 1] + d[i + 2]) / 3, k = g > 246 ? 255 : Math.max(0, 255 - (255 - g) * 2.6);
+      d[i] = d[i + 1] = d[i + 2] = k;
+    }
+    ctx.putImageData(im, 0, 0);
+    const inA = r => r.x0 >= R.x0 - 6 && r.x1 <= R.x1 + 6 && r.y0 >= R.y0 - 8 && r.y1 <= R.y1 + 8;
+    const overlaps = r => P.regions.some(o => o.kind !== "choice" && o.x0 < r.x1 - 2 && o.x1 > r.x0 + 2 && o.y0 < r.y1 - 2 && o.y1 > r.y0 + 2);
+    let found = Detect.page(c, vp, tc).regions.filter(r => r.kind !== "choice" && inA(r) && !overlaps(r));
+    c.width = c.height = 0;
+    let how;
+    if (found.length) how = `Found ${found.length} answer space${found.length === 1 ? "" : "s"} in that area.`;
+    else { found = [{ kind: "box", x0: R.x0, x1: R.x1, y0: R.y0, y1: Math.max(R.y1, R.y0 + 16) }]; how = "No lines there, so the area is now an answer box."; }
+    for (const r of found) { r.id = `${p}:a${rid8()}`; r.label ||= ""; r.code ||= false; r.cut ??= r.y1 + 3; P.regions.push(r); }
+    mountPage(p); for (const r of found) if (!r._el) makeField(p, r);
+    layoutPage(p); found.forEach(r => queueFit(p, r)); updateCount(); pageChanged(p);
+    busy(false);
+    found.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0); if (found[0]._el) found[0]._el.focus({ preventScroll: true });
+    flashRegions(found.map(r => [p, r])); toast(how, 2800);
+  } catch (e) { console.warn(e); busy(false); toast("Couldn't look in that area: " + (e.message || e)); }
+  finally { addingSpace = false; }
+}
 async function addSpaceAt(p, q) {
   if (addingSpace || !canEdit() || boxMode) return;
   const P = doc.pages[p], x = q[0], y = src(p, q[1]);
@@ -1664,7 +1717,8 @@ function offsetAt(ta, x, y) {
 function eraseAt(p, q, out) {
   const arr = doc.strokes[p] || []; let hit = false;
   for (let i = arr.length - 1; i >= 0; i--) {
-    const s = arr[i], R = Math.max(5, s.w / 2 + 3), pts = dispPts(p, s);
+    const s = arr[i]; if (s.t === "img") continue;
+    const R = Math.max(5, s.w / 2 + 3), pts = dispPts(p, s);
     if (pts.some((a, j) => segDist(q, a, pts[j + 1] || a) < R)) { out.push(s); arr.splice(i, 1); hit = true; }
   }
   if (hit) drawInk(p);
@@ -1677,8 +1731,8 @@ for (const ev of ["touchstart", "touchmove"]) $("#pages").addEventListener(ev, e
 }, { passive: false });
 
 function pushUndo(a) { undoS.push(a); redoS.length = 0; }
-function undo() { clearInkSel(); const a = undoS.pop(); if (!a) return; if (a.t === "move") { applyMove(a, "before"); redoS.push(a); return; } const arr = doc.strokes[a.p] ||= []; if (a.t === "add") { const i = arr.indexOf(a.s); if (i >= 0) arr.splice(i, 1); emit(`s:${a.p}:${a.s.id}`); } else { arr.push(...a.list); a.list.forEach(s => emit(`s:${a.p}:${s.id}`)); } redoS.push(a); drawInk(a.p); scheduleSave(); }
-function redo() { clearInkSel(); const a = redoS.pop(); if (!a) return; if (a.t === "move") { applyMove(a, "after"); undoS.push(a); return; } const arr = doc.strokes[a.p] ||= []; if (a.t === "add") { arr.push(a.s); emit(`s:${a.p}:${a.s.id}`); } else a.list.forEach(s => { const i = arr.indexOf(s); if (i >= 0) arr.splice(i, 1); emit(`s:${a.p}:${s.id}`); }); undoS.push(a); drawInk(a.p); scheduleSave(); }
+function undo() { clearInkSel(); const a = undoS.pop(); if (!a) return; if (a.t === "edit") { Studio.undoEdit(a, "before"); redoS.push(a); return; } if (a.t === "move") { applyMove(a, "before"); redoS.push(a); return; } const arr = doc.strokes[a.p] ||= []; if (a.t === "add") { const i = arr.indexOf(a.s); if (i >= 0) arr.splice(i, 1); emit(`s:${a.p}:${a.s.id}`); } else { arr.push(...a.list); a.list.forEach(s => emit(`s:${a.p}:${s.id}`)); } redoS.push(a); drawInk(a.p); scheduleSave(); }
+function redo() { clearInkSel(); const a = redoS.pop(); if (!a) return; if (a.t === "edit") { Studio.undoEdit(a, "after"); undoS.push(a); return; } if (a.t === "move") { applyMove(a, "after"); undoS.push(a); return; } const arr = doc.strokes[a.p] ||= []; if (a.t === "add") { arr.push(a.s); emit(`s:${a.p}:${a.s.id}`); } else a.list.forEach(s => { const i = arr.indexOf(s); if (i >= 0) arr.splice(i, 1); emit(`s:${a.p}:${s.id}`); }); undoS.push(a); drawInk(a.p); scheduleSave(); }
 $("#undo").onclick = undo; $("#redo").onclick = redo;
 
 // ---------------- Select tool: box drawings, then drag them anywhere (even to another page) ----------------
@@ -1721,6 +1775,7 @@ function placeInkSel() {
   el.style.left = (b.x0 - SEL_PAD) * zoom + "px"; el.style.top = (b.y0 - SEL_PAD) * zoom + "px";
   el.style.width = (b.x1 - b.x0 + SEL_PAD * 2) * zoom + "px"; el.style.height = (b.y1 - b.y0 + SEL_PAD * 2) * zoom + "px";
   el.style.display = "";
+  el.classList.toggle("imgonly", list.every(s => s.t === "img"));
 }
 function inSelBox(p, q, slack) { const b = inkSel && inkSel.p === p && inkSel.box; return !!b && q[0] >= b.x0 - SEL_PAD - slack && q[0] <= b.x1 + SEL_PAD + slack && q[1] >= b.y0 - SEL_PAD - slack && q[1] <= b.y1 + SEL_PAD + slack; }
 function deleteInkSel() {
@@ -1870,7 +1925,11 @@ function selUp(e) {
   const op = endSelOp();
   if (op.kind === "box") {
     const s0 = op.start, q = op.end || s0, x0 = Math.min(s0[0], q[0]), x1 = Math.max(s0[0], q[0]), y0 = Math.min(s0[1], q[1]), y1 = Math.max(s0[1], q[1]);
-    if (x1 - x0 < 3 && y1 - y0 < 3) return;                // just a tap: selection cleared
+    if (x1 - x0 < 3 && y1 - y0 < 3) {                      // just a tap: selection cleared, unless it's on a picture
+      const img = (doc.strokes[op.p] || []).slice().reverse().find(s => { if (s.t !== "img") return false; const b = strokesBox(op.p, [s]); return b && s0[0] >= b.x0 && s0[0] <= b.x1 && s0[1] >= b.y0 && s0[1] <= b.y1; });
+      if (img) { inkSel = { p: op.p, ids: new Set([img.id]) }; placeInkSel(); }
+      return;
+    }
     // a stroke is picked when most of it lies inside the box
     const ids = new Set();
     for (const s of doc.strokes[op.p] || []) { const pts = dispPts(op.p, s); if (!pts.length) continue; const n = pts.filter(t => t[0] >= x0 && t[0] <= x1 && t[1] >= y0 && t[1] <= y1).length; if (n / pts.length >= 0.5) ids.add(s.id); }
@@ -1908,9 +1967,10 @@ function setTool(t) {
   if (t === "select") { const f = document.activeElement; if (f && f.classList.contains("ans")) f.blur(); hideHover(); }
   if (t !== "text" && t !== "smart") hideHandles();
   if (t === "text") hideHover();
+  if (window.Studio) Studio.toolChanged(t);
   saveView();
 }
-function toolClass(v) { v.el.classList.toggle("tool-compass", tool === "compass"); v.el.classList.toggle("tool-eraser", tool === "eraser"); v.el.classList.toggle("tool-text", tool === "text"); v.el.classList.toggle("tool-select", tool === "select"); }
+function toolClass(v) { v.el.classList.toggle("tool-edit", tool === "edit"); v.el.classList.toggle("tool-snip", tool === "snip"); v.el.classList.toggle("tool-compass", tool === "compass"); v.el.classList.toggle("tool-eraser", tool === "eraser"); v.el.classList.toggle("tool-text", tool === "text"); v.el.classList.toggle("tool-select", tool === "select"); }
 $$(".tool").forEach(b => b.onclick = () => { toolAuto = false; setTool(b.dataset.tool); });
 $$(".sw").forEach(b => b.onclick = () => { colour = b.dataset.c; $$(".sw").forEach(x => x.classList.toggle("on", x === b)); if (tool !== "pen" && tool !== "smart") { toolAuto = false; setTool("pen"); } });
 // ---- which tool to start on: Pen on an iPad or anywhere an Apple Pencil has been used, Text on a laptop ----
@@ -2061,9 +2121,20 @@ window.pdfReplaced = async () => {
   if (!doc || !doc.pdfNew) return;
   const d = doc;
   if (!(await fetchReplacedPdf()) || doc !== d) { busy(false); return; }
+  const n = pdf.numPages, keep = currentPage();
+  if (n !== views.length || doc.pagesMoved) {
+    delete doc.pagesMoved;
+    doc.pages.length = n; for (const k of Object.keys(doc.strokes)) if (+k >= n) delete doc.strokes[k];
+    for (let i = 0; i < n; i++) if (!doc.pages[i] || !doc.pages[i].regions) doc.pages[i] = await detectPage(i, null);
+    linkContinuations(); buildViews(); setZoom(zoom); updateCount(); renderFlags();
+    requestAnimationFrame(() => { const v = views[Math.min(keep, views.length - 1)]; if (v) $("#pages").scrollTop = v.el.offsetTop - 80; pageIndicator(); });
+    if (window.Studio) Studio.pagesChanged();
+    busy(false); scheduleSave(); toast("The pages of this paper were changed on another device.", 3500); return;
+  }
   doc.pages.forEach((P, p) => dropBitmap(p));
   doc.pages.forEach((P, p) => { if (views[p] && views[p].visible) renderPage(p); });
   busy(false); scheduleSave();
+  if (window.Studio) Studio.pagesChanged();
   toast("A page of this paper was replaced on another device.", 3500);
 };
 let replSrc = null;   // { bytes, pdf (pdf.js), name }
@@ -2236,10 +2307,10 @@ function fmtT(s) { const neg = s < 0; s = Math.abs(Math.round(s)); const h = Mat
 function timerUsed(T) { return T.acc + (T.run ? (Date.now() - T.since) / 1000 : 0); }
 function timerTick() {
   const T = doc && doc.timer, b = $("#timerBtn");
-  if (!T) { $("#timerTxt").textContent = "Timer"; b.className = "timer"; return; }
+  if (!T) { $("#timerTxt").textContent = "Timer"; b.className = "tb timer"; return; }
   const el = timerUsed(T), show = T.up ? el : T.total - el;
   $("#timerTxt").textContent = fmtT(show);
-  b.className = "timer" + (T.run ? " run" : "") + (!T.up && show <= T.total * 0.1 ? " low" : "") + (!T.up && show < 0 && T.run ? " over" : "");
+  b.className = "tb timer" + (T.run ? " run" : "") + (!T.up && show <= T.total * 0.1 ? " low" : "") + (!T.up && show < 0 && T.run ? " over" : "");
 }
 $("#timerBtn").onclick = e => { const pop = $("#timerPop"); pop.hidden = !pop.hidden; const r = e.currentTarget.getBoundingClientRect(); pop.style.top = r.bottom + 6 + "px"; pop.style.left = Math.max(8, Math.min(window.innerWidth - 240, r.left - 60)) + "px"; if (doc.timer) { $("#tMin").value = Math.round(doc.timer.total / 60); $("#tUp").checked = doc.timer.up; } };
 $("#tStart").onclick = () => { const T = doc.timer; const mins = clamp(+$("#tMin").value || 90, 1, 600); if (!T || (!T.run && T.acc === 0)) doc.timer = { total: mins * 60, up: $("#tUp").checked, acc: 0, run: true, since: Date.now() }; else if (!T.run) { T.run = true; T.since = Date.now(); T.up = $("#tUp").checked; T.total = mins * 60; } $("#timerPop").hidden = true; timerTick(); scheduleSave(); emit("timer"); };
@@ -2354,8 +2425,10 @@ async function exportPDF(marked, opts) {
           if (ansStyle().bold) page.drawText(ln, { x: tx(x) + fs * 0.035, y: ty(top + i * L + baseInLine(fs, L)), size: fs * fontScale(r), font, color: ansCol });   // a second pass a hair to the right: bold
         });
       }
-      const S = (doc.strokes[p] || []).slice().sort((a, b) => (a.t === "hl" ? 0 : 1) - (b.t === "hl" ? 0 : 1));
+      if (window.Studio) await Studio.exportEdits(out, page, p, tx, ty);
+      const S = (doc.strokes[p] || []).slice().sort((a, b) => (a.t === "img" ? -1 : a.t === "hl" ? 0 : 1) - (b.t === "img" ? -1 : b.t === "hl" ? 0 : 1));
       for (const s of S) {
+        if (s.t === "img") { if (window.Studio) await Studio.exportImage(out, page, p, s, tx, ty); continue; }
         let pts = dispPts(p, s); if (!pts.length) continue;
         const runs = pressureRuns(s, pts), f2 = q => `${q[0].toFixed(2)} ${q[1].toFixed(2)}`;
         if (runs) {
@@ -2398,7 +2471,8 @@ async function pageRaster(p, scale, withInk, grey) {
   let sTop = 0, dTop = 0; const bands = gapList(p).map(g => ({ at: g.at, h: g.h })); bands.push({ at: P.h, h: 0 });
   for (const b of bands) { const hS = b.at - sTop; if (hS > 0) x2.drawImage(c, 0, sTop * scale, c.width, hS * scale, 0, dTop * scale, c.width, hS * scale); dTop += hS + b.h; sTop = b.at; }
   c.width = 0;
-  if (withInk) for (const pass of ["hl", "pen"]) for (const s of doc.strokes[p] || []) if ((s.t === "hl") === (pass === "hl")) drawStroke(x2, s, dispPts(p, s), scale);
+  if (window.Studio) await Studio.rasterEdits(x2, p, scale);
+  if (withInk) for (const pass of ["img", "hl", "pen"]) for (const s of doc.strokes[p] || []) if ((s.t === "img" ? "img" : s.t === "hl" ? "hl" : "pen") === pass) drawStroke(x2, s, dispPts(p, s), scale);
   if (grey) x2.filter = "none";
   return c2;
 }
@@ -2481,7 +2555,7 @@ $("#codeFloat").addEventListener("click", () => { if (!flagFor) return; const { 
 $("#flagFloat").addEventListener("click", () => { if (flagFor) toggleFlag(flagFor.p, flagFor.r); placeFlagFloat(); });
 function renderFlags() {
   const n = doc ? Object.keys(doc.flags || {}).filter(id => findRegion(id)).length : 0;
-  $("#flagsBtn").textContent = n ? `⚑ ${n}` : "⚑ Flags"; $("#flagsBtn").classList.toggle("has", n > 0);
+  $(".flaglbl", $("#flagsBtn")).textContent = n ? `Flags (${n})` : "Flags"; $("#flagsBtn").classList.toggle("has", n > 0);
 }
 $("#flagsBtn").onclick = e => {
   const pop = $("#flagsPop");
