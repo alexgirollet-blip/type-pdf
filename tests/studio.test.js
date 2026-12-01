@@ -1,0 +1,127 @@
+// tests/studio.test.js — the redesigned editor's new tools: adding, copying, moving and deleting pages (with undo),
+// editing printed text in the paper's own font, snipping a picture and pasting it, the Text tool's area search,
+// exponents / subscripts / {symbols} while typing, the command palette and the shrinking toolbar.
+//
+//   1. serve the app:  cd public && python3 -m http.server 8799
+//   2. run:            node tests/studio.test.js
+const { chromium } = require("playwright");
+const path = require("path");
+const URL_ = process.env.TYPEPDF_URL || "http://localhost:8799/";
+const PDF = path.join(__dirname, "../docs/examples/test-paper.pdf");
+let fails = 0;
+const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") + what + (extra !== undefined && !cond ? "  → " + JSON.stringify(extra).slice(0, 600) : "")); if (!cond) fails++; };
+
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"] });
+  const pg = await ctx.newPage();
+  const errs = []; pg.on("pageerror", e => errs.push(e.message));
+  pg.on("dialog", d => d.accept());
+  await pg.goto(URL_);
+  await pg.setInputFiles("#file", PDF);
+  await pg.waitForSelector("#editor:not([hidden])", { timeout: 60000 });
+  await pg.waitForTimeout(1200);
+  const n = () => pg.evaluate(() => doc.pages.length);
+  const pageText = i => pg.evaluate(async i => { const pp = await pdf.getPage(i + 1); return (await pp.getTextContent()).items.map(t => t.str).join(" "); }, i);
+  const n0 = await n();
+
+  console.log("Pages");
+  await pg.evaluate(() => Studio.addPage(0, "lined"));
+  await pg.waitForFunction(n0 => doc.pages.length === n0 + 1, n0, { timeout: 20000 }); await pg.waitForTimeout(1500);
+  ok(await pg.evaluate(() => !!doc.pages[1].tpl && views.length === doc.pages.length), "a lined page goes in after page 1");
+  ok(await pg.evaluate(() => doc.pages[1].regions.some(r => r.kind === "lines")), "its lines are answer lines you can type on");
+  ok(await pg.evaluate(() => !!document.querySelector('.page[data-p="0"] .addgap')), "every page has an Add page button under it");
+  await pg.keyboard.press("Control+z");
+  await pg.waitForFunction(n0 => doc.pages.length === n0, n0, { timeout: 20000 }).catch(() => {});
+  ok(await n() === n0, "⌘/Ctrl+Z takes it out again", await n());
+  await pg.waitForTimeout(500);
+
+  // type on page 2, copy the page: the copy keeps the answer, separately
+  await pg.evaluate(() => { const r = doc.pages[1].regions.find(r => r.kind === "lines"); elFor(r).value = "Force equals mass times acceleration"; r._el.dispatchEvent(new Event("input")); });
+  await pg.evaluate(() => Studio.addPage(1, "dup"));
+  await pg.waitForFunction(n0 => doc.pages.length === n0 + 1, n0, { timeout: 20000 }); await pg.waitForTimeout(1500);
+  const dup = await pg.evaluate(() => { const a = doc.pages[1].regions.find(r => r.kind === "lines"), b2 = doc.pages[2].regions.find(r => r.kind === "lines"); return { a: doc.text[a.id], b: doc.text[b2.id], same: a.id === b2.id }; });
+  ok(dup.a === dup.b && dup.a && !dup.same, "a copied page keeps what was typed, in its own answer spaces", dup);
+  ok((await pageText(2)) === (await pageText(1)), "and shows the same printed page");
+  const p3 = await pageText(3);
+  await pg.evaluate(() => Studio.movePage(3, 0)); await pg.waitForTimeout(2500);
+  ok((await pageText(0)) === p3, "a page moves to the front");
+  await pg.evaluate(() => Studio.deletePage(0)); await pg.waitForTimeout(2500);
+  ok(await n() === n0 && (await pageText(0)) !== p3, "and can be deleted", await n());
+  ok(await pg.evaluate(() => { const r = doc.pages.flatMap(P => P.regions).find(r => doc.text[r.id] === "Force equals mass times acceleration"); return !!r; }), "answers stay with their pages after moving and deleting");
+  // sidebar
+  await pg.keyboard.press("l"); await pg.waitForTimeout(1200);
+  ok(await pg.evaluate(() => document.querySelectorAll("#thumbs li").length === doc.pages.length), "L shows a thumbnail of every page");
+  ok(await pg.evaluate(() => document.querySelectorAll("#thumbs li canvas").length > 0 && [...document.querySelectorAll("#thumbs li canvas")].some(c => c.width > 0)), "thumbnails are drawn");
+  await pg.keyboard.press("l"); await pg.waitForTimeout(500);
+
+  console.log("Editing printed text");
+  await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(400);
+  await pg.keyboard.press("w");
+  const tr = await pg.evaluate(async () => { const pp = await pdf.getPage(1), vp = pp.getViewport({ scale: 1 }); const it = (await pp.getTextContent()).items.find(t => /Time allowed/.test(t.str)); const r = views[0].el.getBoundingClientRect(); const x = it.transform[4], y = vp.height - it.transform[5]; return { x: r.left + x * zoom, y: r.top + (y - 5) * zoom, w: it.width * zoom }; });
+  await pg.mouse.move(tr.x - 3, tr.y - 8); await pg.mouse.down(); await pg.mouse.move(tr.x + tr.w + 3, tr.y + 8, { steps: 4 }); await pg.mouse.up();
+  await pg.waitForSelector(".teditor textarea", { timeout: 5000 }).catch(() => {});
+  ok(await pg.evaluate(() => (document.querySelector(".teditor textarea") || {}).value === "Time allowed: 20 minutes"), "dragging across printed words opens them for editing");
+  const font = await pg.evaluate(() => getComputedStyle(document.querySelector(".teditor textarea")).fontFamily);
+  ok(/TP-arial/.test(font), "in the paper's own font (not the answer font)", font);
+  await pg.keyboard.type("Time allowed: 45 minutes"); await pg.keyboard.press("Enter"); await pg.waitForTimeout(300);
+  const ed = await pg.evaluate(() => Object.values(doc.edits));
+  ok(ed.length === 1 && ed[0].text === "Time allowed: 45 minutes" && ed[0].orig === "Time allowed: 20 minutes", "the change is kept", ed);
+  ok(await pg.evaluate(() => !!Sync && typeof doc.edits === "object" && document.querySelector('.page[data-p="0"] .tedit') !== null), "and drawn over the old words");
+  await pg.keyboard.press("Control+z"); await pg.waitForTimeout(200);
+  ok(await pg.evaluate(() => Object.keys(doc.edits).length === 0), "undo puts the printed words back");
+  await pg.keyboard.press("Control+Shift+z"); await pg.waitForTimeout(200);
+  ok(await pg.evaluate(() => Object.keys(doc.edits).length === 1), "redo changes them again");
+
+  console.log("Typing maths");
+  await pg.keyboard.press("t");
+  await pg.evaluate(() => { const r = doc.pages[1].regions.find(r => r.kind === "lines"); elFor(r).focus(); r._el.value = ""; r._el.dispatchEvent(new Event("input")); });
+  await pg.keyboard.type("E = 3.2x10^-6 J, {theta} = 30{deg}, H_2O, v^2 and {>=} ");
+  await pg.keyboard.press("Control+Shift+Equal"); await pg.keyboard.type("n+1"); await pg.keyboard.press("Control+Shift+Equal"); await pg.keyboard.type(" x");
+  await pg.keyboard.press("Control+Shift+Minus"); await pg.keyboard.type("max"); await pg.keyboard.press("Control+Shift+Minus");
+  const typed = await pg.evaluate(() => document.activeElement.value);
+  ok(typed === "E = 3.2×10⁻⁶ J, θ = 30°, H₂O, v² and ≥ ⁿ⁺¹ xₘₐₓ", "x10^-6, {theta}, {deg}, H_2O, ^2, {>=} and ⌘⇧= / ⌘⇧− all format themselves", typed);
+  await pg.keyboard.press("Escape");
+
+  console.log("Text tool: double-click and drag to search an area");
+  await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(300);
+  const before = await pg.evaluate(() => doc.pages[0].regions.length);
+  const pr = await pg.evaluate(() => { const r = views[0].el.getBoundingClientRect(); return { x: r.left, y: r.top, z: zoom }; });
+  const ax = pr.x + 100 * pr.z, ay = pr.y + 300 * pr.z;
+  await pg.mouse.click(ax, ay); await pg.mouse.move(ax, ay); await pg.mouse.down(); await pg.mouse.move(ax + 300 * pr.z, ay + 40 * pr.z, { steps: 4 }); await pg.mouse.up();
+  await pg.waitForTimeout(2000);
+  ok(await pg.evaluate(b0 => doc.pages[0].regions.length > b0, before), "an empty area becomes an answer box");
+
+  console.log("Snip and paste");
+  await pg.keyboard.press("Escape"); await pg.keyboard.press("x");
+  await pg.mouse.move(pr.x + 60 * pr.z, pr.y + 80 * pr.z); await pg.mouse.down(); await pg.mouse.move(pr.x + 300 * pr.z, pr.y + 160 * pr.z, { steps: 4 }); await pg.mouse.up();
+  await pg.waitForSelector("#snipPill.show", { timeout: 8000 }).catch(() => {});
+  ok(await pg.evaluate(() => !!document.querySelector("#snipPill.show")), "snipping offers to paste it");
+  await pg.click("#snipPill .primary"); await pg.waitForTimeout(600);
+  const img = await pg.evaluate(() => { const s = Object.values(doc.strokes).flat().find(s => s.t === "img"); return s && { src: s.src.slice(0, 22), sel: !!inkSel && inkSel.ids.has(s.id), tool }; });
+  ok(img && img.src === "data:image/png;base64," && img.sel && img.tool === "select", "the picture is pasted, selected so it can be moved and resized", img);
+
+  console.log("Export");
+  const [dl] = await Promise.all([pg.waitForEvent("download", { timeout: 60000 }), pg.click("#exportBtn")]);
+  const out = await dl.path();
+  const txt = await pg.evaluate(async b64 => { const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); const d = await pdfjsLib.getDocument({ data: bytes }).promise; const t = (await (await d.getPage(1)).getTextContent()).items.map(i => i.str).join(" "); const n = d.numPages; d.destroy(); return { t, n }; }, require("fs").readFileSync(out).toString("base64"));
+  ok(txt.n === await n(), "the exported PDF has the added pages", txt.n);
+  ok(/45 minutes/.test(txt.t), "and the changed printed text", txt.t.slice(0, 200));
+
+  console.log("Toolbar and palette");
+  await pg.keyboard.press("Control+k"); await pg.waitForTimeout(200);
+  ok(await pg.evaluate(() => $("#palDlg").open), "⌘/Ctrl+K opens the command palette");
+  await pg.keyboard.type("squared"); await pg.keyboard.press("Enter");
+  await pg.waitForFunction(n1 => doc.pages.length === n1 + 1, await n(), { timeout: 20000 }).then(() => ok(true, "running a command (add a squared page) works")).catch(() => ok(false, "running a command (add a squared page) works"));
+  await pg.waitForTimeout(800);
+  await pg.mouse.move(700, 600);
+  await pg.evaluate(() => { $("#pages").scrollTop = 300; }); await pg.waitForTimeout(80); await pg.evaluate(() => { $("#pages").scrollTop = 900; }); await pg.waitForTimeout(400);
+  ok(await pg.evaluate(() => $("#bar").classList.contains("slim")), "the toolbar shrinks as you scroll down");
+  await pg.mouse.move(700, 20); await pg.waitForTimeout(400);
+  ok(await pg.evaluate(() => !$("#bar").classList.contains("slim")), "and opens again when the mouse goes to the top");
+
+  ok(!errs.length, "no page errors", errs);
+  await b.close();
+  console.log(fails ? `\n${fails} check(s) failed` : "\nAll checks passed");
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

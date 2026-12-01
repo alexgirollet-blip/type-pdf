@@ -113,6 +113,7 @@ window.Sync = (() => {
     if (k === "markingPrev") return doc.markingPrev ? JSON.stringify(doc.markingPrev) : null;
     if (k === "pdf") return doc.pdfv ? JSON.stringify(doc.pdf) : null;
     if (k.startsWith("inbox:")) { const v = doc.inbox && doc.inbox[k.slice(6)]; return v ? JSON.stringify(v) : null; }
+    if (k.startsWith("edit:")) { const v = doc.edits && doc.edits[k.slice(5)]; return v ? JSON.stringify(v) : null; }
     if (k.startsWith("flag:")) return doc.flags && doc.flags[k.slice(5)] ? JSON.stringify(doc.flags[k.slice(5)]) : null;
     let m;
     if ((m = k.match(/^page:(\d+)$/))) { const P = doc.pages[+m[1]]; if (!P) return null; return JSON.stringify({ w: P.w, h: P.h, rot: P.rot, hasText: P.hasText, ocr: P.ocr, items: P.items, qs: P.qs, qv: P.qv, cv: P.cv, dv: P.dv, regions: P.regions.map(cleanRegion) }); }
@@ -126,6 +127,7 @@ window.Sync = (() => {
     if (doc.pdfv) ks.push("pdf");
     if (doc.aiExport) ks.push("aiexport"); if (doc.marking) ks.push("marking"); if (doc.markingPrev) ks.push("markingPrev");
     for (const k of Object.keys(doc.flags || {})) ks.push("flag:" + k);
+    for (const k of Object.keys(doc.edits || {})) ks.push("edit:" + k);
     doc.pages.forEach((P, p) => { if (P && P.regions) ks.push("page:" + p); });
     for (const k of Object.keys(doc.text)) ks.push("text:" + k);
     for (const [p, arr] of Object.entries(doc.strokes)) for (const s of arr || []) ks.push(`s:${p}:${s.id}`);
@@ -147,7 +149,8 @@ window.Sync = (() => {
     if (k === "markingPrev") { doc.markingPrev = v || null; return; }
     if (k === "pdf") { if (v && v !== doc.pdf) { doc.pdfNew = v; doc.pdfv = 1; if (S.live && window.pdfReplaced) pdfReplaced(); } return; }
     if (k.startsWith("inbox:")) { doc.inbox ||= {}; if (v) doc.inbox[k.slice(6)] = v; else delete doc.inbox[k.slice(6)]; if (S.live && v && window.AIMark) setTimeout(() => AIMark.fromInbox(), 50); return; }
-    if (k.startsWith("flag:")) { const id = k.slice(5); doc.flags ||= {}; if (v) doc.flags[id] = v; else delete doc.flags[id]; if (S.live) { const p = +id.split(":")[0]; layoutPage(p); renderFlags(); } return; }
+    if (k.startsWith("edit:")) { const id = k.slice(5); doc.edits ||= {}; const was = doc.edits[id]; if (v) doc.edits[id] = v; else delete doc.edits[id]; if (S.live && window.Studio) { if (was) Studio.drawEdits(was.p); if (v) Studio.drawEdits(v.p); } return; }
+    if (k.startsWith("flag:")) { const id = k.slice(5); doc.flags ||= {}; if (v) doc.flags[id] = v; else delete doc.flags[id]; if (S.live) { const r = findRegion(id), p = r ? pageOfRegion(r) : +id.split(":")[0]; if (p >= 0 && views[p]) layoutPage(p); renderFlags(); } return; }
     if ((m = k.match(/^page:(\d+)$/))) {
       const p = +m[1]; if (!v) return;
       const gaps = (doc.pages[p] && doc.pages[p].gaps) || {};
@@ -166,7 +169,7 @@ window.Sync = (() => {
           const ta = r._el, focused = document.activeElement === ta, s = ta.selectionStart, e = ta.selectionEnd;
           ta.value = v || "";
           if (focused) { const L = ta.value.length; ta.setSelectionRange(Math.min(s, L), Math.min(e, L)); }
-          const p = +id.split(":")[0]; queueFit(p, r);
+          const p = pageOfRegion(r); if (p >= 0) queueFit(p, r);
         }
         updateCount();
       }

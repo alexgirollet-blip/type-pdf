@@ -5,21 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>TypePDF</title>
 <meta name="description" content="Fill in any PDF paper: type on the answer lines, write with a pen, sync live across devices, export a filled-in PDF.">
-<meta name="theme-color" content="#1c2321">
+<meta name="theme-color" content="#eceefb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0c19" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='3' width='22' height='26' rx='2' fill='%23fff' stroke='%231b4d47' stroke-width='2'/%3E%3Cpath d='M9 12h14M9 17h14M9 22h9' stroke='%231b4d47' stroke-width='2' stroke-dasharray='1.5 2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..800&display=swap">
 <link rel="stylesheet" href="style.css">
+<script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
 <!-- ============ HOME ============ -->
 <main id="home" class="home">
   <div class="home-in">
-    <header class="brand">
-      <svg viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><rect x="5" y="3" width="22" height="26" rx="2" fill="var(--paper)" stroke="var(--accent)" stroke-width="2"/><path d="M9 12h14M9 17h14M9 22h9" stroke="var(--accent)" stroke-width="2" stroke-dasharray="1.5 2"/></svg>
-      <div><h1>TypePDF</h1><p>Answer any PDF paper: type on the answer lines, write with a pen, export a filled-in PDF.</p></div>
-    </header>
+    <div class="homebar">
+      <header class="brand">
+        <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="6" y="4" width="20" height="24" rx="3" fill="#fff"/><path d="M10.5 12h11M10.5 17h11M10.5 22h7" stroke="#a64dff" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="1.2 2.6"/></svg></div>
+        <div><h1>Type<i>PDF</i></h1><p>Answer any paper. Type on the lines, write with a pen, export a filled-in PDF.</p></div>
+      </header>
+      <span class="grow"></span>
+      <div class="themeflip" role="radiogroup" aria-label="Theme"><button type="button" data-theme="auto" role="radio">Auto</button><button type="button" data-theme="light" role="radio">Light</button><button type="button" data-theme="dark" role="radio">Dark</button></div>
+    </div>
     <div class="acct" id="acct"></div>
     <label class="drop" id="drop" for="file">
       <input type="file" id="file" accept="application/pdf,.pdf,.typepdf,.paperwork,.json" hidden>
+      <span class="dropicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M4.5 14v4a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/></svg></span>
       <strong>Open a PDF</strong>
       <span>Drop a file here or click to choose. Backups (<em>.typepdf</em>) open here too.</span>
     </label>
@@ -65,7 +75,7 @@
       <ul class="pflist" id="pfList"></ul>
     </details>
     <p class="privacy" id="privacyNote">Without an account you can open a paper, fill it in and export it, but nothing is saved. Signed in, your papers are kept in your account and sync live between your devices.</p>
-    <p class="tip" id="tip"><span>Tip</span> <b>Tab</b> glides to the next question, so you never miss one. <b>Shift+Tab</b> jumps back.</p>
+    <p class="tip" id="tip"><span>Tip</span> <b>⌘/Ctrl+K</b> finds any tool or action. <b>Tab</b> glides to the next question; type <b>{theta}</b> for θ or <b>x10^-6</b> for ×10⁻⁶.</p>
     <div class="storage" id="storage" hidden><div class="sbar" id="storageBar"><i></i></div><span id="storageTxt"></span></div>
     <section id="sharedWrap" class="lib" hidden>
       <div class="libbar"><span class="crumb">Shared with me</span></div>
@@ -92,6 +102,12 @@
     <details class="help">
       <summary>How it works</summary>
       <ul>
+        <li><b>⌘/Ctrl+K:</b> find any tool or action by typing. On a laptop the toolbar shrinks while you work; move the mouse to the top (or press Esc) to bring it back.</li>
+        <li><b>Add pages:</b> hover between two pages and press <b>+ Add page</b> (or use the Pages rail, <b>L</b>): blank, lined, squared, dotted or graph paper, or a copy of a page. Drag thumbnails to reorder; ⋯ to duplicate or delete. ⌘/Ctrl+Z puts pages back.</li>
+        <li><b>Edit printed text (W):</b> click a printed word or drag across several and retype it. It keeps the paper's own font and size, not your answer font.</li>
+        <li><b>Snip (X):</b> drag a box to copy part of a page as a picture, then paste it anywhere (⌘/Ctrl+V) and resize it from a corner. ⋯ → Insert image adds a photo.</li>
+        <li><b>Find answer spaces in an area:</b> with Text, double-click and drag over the area.</li>
+        <li><b>Maths:</b> ⌘/Ctrl+Shift+= for superscript, ⌘/Ctrl+Shift+− for subscript. <i>3.2x10^-6</i>, <i>v^2</i> and <i>H_2O</i> format themselves; <i>{theta}</i>, <i>{deg}</i>, <i>{>=}</i>, <i>{ohm}</i> become θ ° ≥ Ω.</li>
         <li><b>Past papers:</b> open <b>Past paper finder</b>, pick a subject or search (e.g. <i>OCR computer science component 2 2019</i>), then click tags to narrow it down by level (AS or A level), exam board, paper, year, series and question paper / mark scheme. <b>Add &amp; open</b> puts it in your papers. <b>Physics mock papers</b> in the subject list opens the Save My Exams mocks (question paper or mark scheme).</li>
         <li><b>Type:</b> click any dotted line, ruled line, empty table cell or answer box and type. Text sits on the lines, shrinks if you write a lot, and the page grows if it still doesn't fit.</li>
         <li><b>Tools:</b> <b>Text</b> only types (click any answer space; it never draws). <b>Pen</b> only draws (mouse, trackpad, Apple Pencil or a mirrored iPad). <b>Smart</b> does both: tap an answer space to type, drag to draw. Laptops start on Text; iPads, and devices where an Apple Pencil has been used, start on Pen. Fingers scroll; pinch to zoom.</li>
@@ -125,59 +141,171 @@
 
 <!-- ============ EDITOR ============ -->
 <div id="editor" hidden>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="gInk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a5cff"/><stop offset=".55" stop-color="#b84dff"/><stop offset="1" stop-color="#ff4f9a"/></linearGradient>
+    </defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></symbol>
+    <symbol id="i-side" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/><path d="M5.8 8.5h1.6M5.8 11.5h1.6M5.8 14.5h1.6"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6.5V5h11v1.5"/><path d="M10.5 5v13"/><path d="M8.5 18h4"/><path d="M18.5 10v9"/><path d="M17 10h3M17 19h3"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19l-5 1 1-5z"/><path d="M13.5 6.5l4 4"/></symbol>
+    <symbol id="i-smart" viewBox="0 0 24 24"><path d="M13 7l4 4-8.5 8.5-4.5 1 1-4.5z"/><path d="M18 2.5v3M16.5 4h3"/><path d="M21 8.5v2M20 9.5h2"/><path d="M8 4v2M7 5h2"/></symbol>
+    <symbol id="i-hl" viewBox="0 0 24 24"><path d="M14 4.5l5.5 5.5-7 7H7v-5.5z"/><path d="M7 17l-2.5 2.5H10"/><path d="M10.5 8l5.5 5.5"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8.5 19.5 3.8 14.8a1.8 1.8 0 0 1 0-2.6l8.4-8.4a1.8 1.8 0 0 1 2.6 0l4.4 4.4a1.8 1.8 0 0 1 0 2.6l-8.5 8.7z"/><path d="M8 9l7 7"/><path d="M11.5 19.5H20"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.8"/><path d="M11 6.6 6 20M13 6.6 18 20"/><path d="M7.6 15.5c2.8 1.3 6 1.3 8.8 0"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><path d="M12 4c4.7 0 8 2.2 8 5s-3.3 5-8 5-8-2.2-8-5 3.3-5 8-5z" stroke-dasharray="2.6 2.4"/><path d="M8.5 13.5c-.8 1.8-.5 3.7 1 5.2"/><circle cx="10" cy="19.5" r="1.2"/></symbol>
+    <symbol id="i-edtxt" viewBox="0 0 24 24"><path d="M4 6V4.5h10V6"/><path d="M9 4.5v12"/><path d="M7 16.5h4"/><path d="M17.8 10.2l2 2-5.6 5.6-2.6.6.6-2.6z"/></symbol>
+    <symbol id="i-snip" viewBox="0 0 24 24"><path d="M7 3.5v13.5h13.5"/><path d="M3.5 7H17v13.5"/><path d="M10 10.5h3.5V14" stroke-dasharray="1.6 1.8"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5.5" y="4.5" width="13" height="16" rx="2.5"/><path d="M9 4.5V3.5h6v1"/><path d="M9 11h6M9 14.5h4"/></symbol>
+    <symbol id="i-boxes" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="13" height="10" rx="1.5" stroke-dasharray="2.4 2.2"/><path d="M18.5 14v7M15 17.5h7"/></symbol>
+    <symbol id="i-prot" viewBox="0 0 24 24"><path d="M3 17h18"/><path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17 16.5 10.5"/><path d="M6.5 13.5l1 .8M12 8v1.4M17.5 13.5l-1 .8"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 8 4.5 12.5 9 17"/><path d="M4.5 12.5H14a5.5 5.5 0 0 1 0 11" transform="translate(0 -4.5)"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 8l4.5 4.5L15 17"/><path d="M19.5 12.5H10a5.5 5.5 0 0 0 0 11" transform="translate(0 -4.5)"/></symbol>
+    <symbol id="i-addpage" viewBox="0 0 24 24"><path d="M13.5 3.5H7A2.5 2.5 0 0 0 4.5 6v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9.5z"/><path d="M13.5 3.5v6h6"/><path d="M12 12.5v5M9.5 15h5"/></symbol>
+    <symbol id="i-goto" viewBox="0 0 24 24"><path d="M5 4.5v15"/><path d="M5 5h10.5l-2 3.5 2 3.5H5"/></symbol>
+    <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></symbol>
+    <symbol id="i-ask" viewBox="0 0 24 24"><path d="M10 3.5l1.6 4.4L16 9.5l-4.4 1.6L10 15.5l-1.6-4.4L4 9.5l4.4-1.6z"/><path d="M17.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.5 1.5"/><path d="M9.5 3h5M12 3v3.5"/></symbol>
+    <symbol id="i-marks" viewBox="0 0 24 24"><path d="M4 12.5 9 17.5 20 6.5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><path d="M16 6.2a3 3 0 0 1 0 5.6M17.5 14.6c1.6.6 2.6 2.1 3 4.4"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 24 24"><path d="M9 6.5a2.5 2.5 0 1 0-2.5 2.5H17.5a2.5 2.5 0 1 0-2.5-2.5v11a2.5 2.5 0 1 0 2.5-2.5h-11A2.5 2.5 0 1 0 9 17.5z"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 20.5v-16"/><path d="M5.5 4.5h11l-2.2 4 2.2 4h-11"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-robot" viewBox="0 0 24 24"><rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 4.5V8"/><circle cx="12" cy="4" r="1"/><path d="M9.2 13h.1M14.7 13h.1" stroke-width="2.6"/><path d="M9.5 16h5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 2.5-2.5L20 19"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5z"/><path d="M12 12v8.5"/></symbol>
+    <symbol id="i-font" viewBox="0 0 24 24"><path d="M3.5 19 8.5 5h1L14.5 19"/><path d="M5.5 14h7"/><path d="M16 11.5c.6-1.2 1.6-1.8 2.8-1.8 1.7 0 2.7 1 2.7 2.8V19"/><path d="M21.5 15c-3.2 0-5.5.6-5.5 2.3 0 1.1.9 1.8 2.2 1.8 2 0 3.3-1.5 3.3-3.3"/></symbol>
+    <symbol id="i-dup" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15"/><path d="M9.5 6.5V4.5h5v2"/><path d="M6.5 6.5l1 13h9l1-13"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  </svg>
+
   <div class="bar" id="bar">
-    <button class="ib" id="homeBtn" title="All papers" aria-label="All papers"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></svg></button>
-    <span class="docname" id="docName"></span>
-    <button class="pill" id="syncPill" data-state="local">Not saved</button>
-    <span class="peoplebar" id="peopleBar"></span>
-    <button id="shareBtn" hidden title="Share this paper so others can work on it with you, live">Share</button>
-    <span class="sep"></span>
-    <div class="grp" role="group" aria-label="Tools">
-      <button class="tool" data-tool="text" title="Text: click or tap answer spaces to type. Never draws.">Text</button>
-      <button class="tool on" data-tool="pen" title="Pen: only draws, never types">Pen</button>
-      <button class="tool" data-tool="smart" title="Smart: tap an answer space to type, drag to draw">Smart</button>
-      <button class="tool" data-tool="hl" title="Highlighter">Highlight</button>
-      <button class="tool" data-tool="eraser" title="Eraser">Eraser</button>
-      <button class="tool" data-tool="compass" title="Compass: press where the point goes, drag out the radius (shown in mm), let go to draw the circle">Compass</button>
-      <button class="tool" data-tool="select" title="Select: draw a box round drawings, then drag them anywhere (even to another page)">Select</button>
-      <button class="tool" data-tool="boxes" title="Edit answer spaces">Boxes</button>
+    <div class="bar-l">
+      <button class="ib" id="homeBtn" title="All papers" aria-label="All papers"><svg><use href="#i-home"/></svg></button>
+      <button class="ib" id="sideBtn" title="Pages: thumbnails, add, move, duplicate and delete pages (L)" aria-label="Show pages" aria-pressed="false"><svg><use href="#i-side"/></svg></button>
+      <div class="docmeta opt">
+        <span class="docname" id="docName"></span>
+        <button class="pill" id="syncPill" data-state="local">Not saved</button>
+      </div>
+      <span class="peoplebar" id="peopleBar"></span>
+      <button id="shareBtn" class="ib opt" hidden title="Share this paper so others can work on it with you, live" aria-label="Share"><svg><use href="#i-share"/></svg></button>
     </div>
-    <button id="protBtn" title="Protractor with a ruler base, true to the paper's size: drag to move, twist to turn, ↔ to make it longer; draw along an edge">📐</button>
-    <div class="grp" id="colours" role="group" aria-label="Ink colour">
-      <button class="sw on" data-c="#111418" style="--c:#111418" title="Black" aria-label="Black"></button>
-      <button class="sw" data-c="#1f4fbf" style="--c:#1f4fbf" title="Blue" aria-label="Blue"></button>
-      <button class="sw" data-c="#c62a1f" style="--c:#c62a1f" title="Red" aria-label="Red"></button>
-      <button class="sw" data-c="#1e8a3c" style="--c:#1e8a3c" title="Green" aria-label="Green"></button>
+    <div class="bar-c">
+      <div class="grp seg tools" role="group" aria-label="Tools">
+        <button class="tool" data-tool="text" title="Text: click or tap answer spaces to type. Never draws. (T)"><svg><use href="#i-text"/></svg><span class="lbl">Text</span></button>
+        <button class="tool on" data-tool="pen" title="Pen: only draws, never types (P)"><svg><use href="#i-pen"/></svg><span class="lbl">Pen</span></button>
+        <button class="tool" data-tool="smart" title="Smart: tap an answer space to type, drag to draw (M)"><svg><use href="#i-smart"/></svg><span class="lbl">Smart</span></button>
+        <button class="tool" data-tool="hl" title="Highlighter (H)"><svg><use href="#i-hl"/></svg><span class="lbl">Highlight</span></button>
+        <button class="tool" data-tool="eraser" title="Eraser (E)"><svg><use href="#i-eraser"/></svg><span class="lbl">Eraser</span></button>
+        <button class="tool" data-tool="select" title="Select: draw a box round drawings, then drag them anywhere, even to another page (S)"><svg><use href="#i-select"/></svg><span class="lbl">Select</span></button>
+        <button class="tool" data-tool="edit" title="Edit printed text: select words on the paper and retype them, in the paper's own font (W)"><svg><use href="#i-edtxt"/></svg><span class="lbl">Edit text</span></button>
+        <button class="tool" data-tool="snip" title="Snip: drag a box over part of a page to copy it as a picture, then paste it anywhere (X)"><svg><use href="#i-snip"/></svg><span class="lbl">Snip</span></button>
+        <button class="tool" data-tool="compass" title="Compass: press where the point goes, drag out the radius (shown in mm), let go to draw the circle"><svg><use href="#i-compass"/></svg><span class="lbl">Compass</span></button>
+        <button class="tool" data-tool="boxes" title="Boxes: add, move, resize or delete answer spaces (B)"><svg><use href="#i-boxes"/></svg><span class="lbl">Boxes</span></button>
+        <button id="protBtn" class="tool-ish" title="Protractor with a ruler base, true to the paper's size: drag to move, twist to turn, ↔ to make it longer; draw along an edge" aria-label="Protractor"><svg><use href="#i-prot"/></svg></button>
+      </div>
+      <div class="grp inks" id="colours" role="group" aria-label="Ink colour">
+        <button class="sw on" data-c="#111418" style="--c:#111418" title="Black" aria-label="Black"></button>
+        <button class="sw" data-c="#1f4fbf" style="--c:#1f4fbf" title="Blue" aria-label="Blue"></button>
+        <button class="sw" data-c="#c62a1f" style="--c:#c62a1f" title="Red" aria-label="Red"></button>
+        <button class="sw" data-c="#1e8a3c" style="--c:#1e8a3c" title="Green" aria-label="Green"></button>
+        <button class="sw sw-more" id="penMoreBtn" title="More colours, sizes and saved pens" aria-label="More colours and pens" aria-haspopup="true"></button>
+      </div>
+      <div class="grp sizes opt" role="group" aria-label="Pen size">
+        <button class="sz" data-w="0.8" title="Fine" aria-label="Fine"><i style="--d:3px"></i></button>
+        <button class="sz on" data-w="1.3" title="Medium" aria-label="Medium"><i style="--d:5px"></i></button>
+        <button class="sz" data-w="2.4" title="Thick" aria-label="Thick"><i style="--d:8px"></i></button>
+      </div>
+      <div class="grp">
+        <button class="ib" id="undo" title="Undo (⌘/Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
+        <button class="ib" id="redo" title="Redo (⇧⌘/Ctrl+Z)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
+        <button class="ib opt" id="addPageBtn" title="Add a page after this one: blank, lined, squared or dotted" aria-label="Add a page" aria-haspopup="true"><svg><use href="#i-addpage"/></svg></button>
+      </div>
     </div>
-    <div class="grp" role="group" aria-label="Pen size">
-      <button class="sz" data-w="0.8" title="Fine">S</button>
-      <button class="sz on" data-w="1.3" title="Medium">M</button>
-      <button class="sz" data-w="2.4" title="Thick">L</button>
+    <div class="bar-r">
+      <button id="jumpBtn" class="tb" title="Jump to a question or page, or the next empty answer (G)"><svg><use href="#i-goto"/></svg><span class="lbl">Go to</span></button>
+      <button id="findBtn" class="ib" title="Find words anywhere in the paper or your answers (⌘/Ctrl+F)" aria-label="Find"><svg><use href="#i-find"/></svg></button>
+      <button id="askBtn" class="tb ask" title="Ask the AI while you work: hints, checking your working, or where something is in the paper. The question you're on goes with what you ask."><svg><use href="#i-ask"/></svg><span class="lbl">Ask</span></button>
+      <button class="tb timer" id="timerBtn" title="Timer"><svg><use href="#i-timer"/></svg><span id="timerTxt">Timer</span></button>
+      <span class="count opt" id="count" title="Answer spaces with something typed in them"></span>
+      <button id="marksBtn" class="ib" title="Marks: import a marking, see your score, show or hide the red pen" aria-label="Marks"><svg><use href="#i-marks"/></svg></button>
+      <button id="moreBtn" class="ib" title="More: answer font and colour, flags, Export for AI, theme…" aria-label="More" aria-haspopup="true"><svg><use href="#i-more"/></svg></button>
+      <button class="primary" id="exportBtn" title="Download the paper with your answers on it"><svg><use href="#i-export"/></svg><span class="lbl">Export</span></button>
     </div>
-    <div class="grp">
-      <button class="ib" id="undo" title="Undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h10a6 6 0 010 12"/></svg></button>
-      <button class="ib" id="redo" title="Redo" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5M20 12H10a6 6 0 000 12"/></svg></button>
+    <button class="barhandle" id="barHandle" tabindex="-1" aria-hidden="true" title="Show the full toolbar"></button>
+  </div>
+
+  <div class="pop menupop" id="morePop" hidden role="menu" aria-label="More">
+    <div class="mgrp">
+      <button type="button" id="paletteBtn" role="menuitem"><svg><use href="#i-cmd"/></svg><span>Command palette</span><kbd>⌘K</kbd></button>
+      <button type="button" id="hintBtn" role="menuitemcheckbox" title="Highlight every answer space"><svg><use href="#i-eye"/></svg><span>Show answer spaces</span></button>
+      <button type="button" id="flagsBtn" role="menuitem" title="Flagged answer spaces"><svg><use href="#i-flag"/></svg><span class="flaglbl">Flags</span></button>
+      <button type="button" id="aiBtn" role="menuitem" title="Typed answers as JSON plus only the handwritten work as a PDF; Mark with AI or Claude"><svg><use href="#i-robot"/></svg><span>Mark with AI / Export for AI</span></button>
+      <button type="button" id="findItem" role="menuitem" title="Find words anywhere in the paper or your answers"><svg><use href="#i-find"/></svg><span>Find in the paper</span><kbd>⌘F</kbd></button>
+      <button type="button" id="marksItem" role="menuitem" title="Import a marking, see your score, show or hide the red pen"><svg><use href="#i-marks"/></svg><span>Marks</span></button>
+      <button type="button" id="addPageItem" role="menuitem" title="Add a blank, lined, squared, dotted or graph page after this one"><svg><use href="#i-addpage"/></svg><span>Add a page…</span></button>
+      <button type="button" id="imgBtn" role="menuitem" title="Put a photo or picture on the page; drag to move it, corner to resize"><svg><use href="#i-image"/></svg><span>Insert image…</span></button>
     </div>
-    <div class="grp">
-      <button class="ib" id="zout" title="Zoom out" aria-label="Zoom out">−</button>
-      <button class="zl" id="zfit" title="Fit width">100%</button>
-      <button class="ib" id="zin" title="Zoom in" aria-label="Zoom in">+</button>
-      <button class="ib" id="bookBtn" title="Two pages side by side" aria-label="Two-page view"><svg viewBox="0 0 24 24"><path d="M3 5h8v14H3zM13 5h8v14h-8z"/></svg></button>
+    <div class="mgrp">
+      <b class="mhead"><svg><use href="#i-font"/></svg>Typed answers</b>
+      <select id="fontSel" class="fontsel" aria-label="Answer font" title="Font for typed answers"></select>
+      <div class="row2">
+        <select id="ansColSel" class="fontsel" aria-label="Answer colour" title="Colour of typed answers (and chosen boxes), so they stand out from the questions"></select>
+        <select id="ansLookSel" class="fontsel" aria-label="Answer style" title="Make typed answers stand out: a highlight behind them, bold, or a tinted box"></select>
+      </div>
     </div>
-    <select id="fontSel" class="fontsel" aria-label="Answer font" title="Font for typed answers"></select>
-    <select id="ansColSel" class="fontsel" aria-label="Answer colour" title="Colour of typed answers (and chosen boxes), so they stand out from the questions"></select>
-    <select id="ansLookSel" class="fontsel" aria-label="Answer style" title="Make typed answers stand out: a highlight behind them, bold, or a tinted box"></select>
-    <span class="grow"></span>
-    <button id="jumpBtn" title="Jump to a question or page, or the next empty answer (G)">Go to…</button>
-    <button id="findBtn" title="Find words anywhere in the paper or your answers (⌘/Ctrl+F)">🔍 Find</button>
-    <button id="askBtn" title="Ask the AI while you work: hints, checking your working, or where something is in the paper. The question you're on goes with what you ask.">✨ Ask</button>
-    <button id="flagsBtn" title="Flagged answer spaces">⚑ Flags</button>
-    <button class="timer" id="timerBtn" title="Timer">⏱ <span id="timerTxt">Timer</span></button>
-    <span class="count" id="count" title="Answer spaces with something typed in them"></span>
-    <button id="hintBtn" title="Highlight every answer space">Show spaces</button>
-    <button id="aiBtn" title="Typed answers as JSON plus only the handwritten work as a PDF">Export for AI</button>
-    <button id="marksBtn" title="Marks: import a marking, see your score, show or hide the red pen">✓ Marks</button>
-    <button class="primary" id="exportBtn">Export PDF</button>
+    <div class="mgrp">
+      <div class="seg themeseg" role="radiogroup" aria-label="Theme">
+        <button type="button" data-theme="auto" role="radio">Auto</button><button type="button" data-theme="light" role="radio">Light</button><button type="button" data-theme="dark" role="radio">Dark</button>
+      </div>
+      <button type="button" id="pinBtn" role="menuitemcheckbox" title="Stop the toolbar shrinking while you work"><svg><use href="#i-pin"/></svg><span>Keep toolbar full size</span></button>
+    </div>
+  </div>
+
+  <div class="pop penpop" id="penPop" hidden>
+    <b class="mhead">Colours</b>
+    <div class="swgrid" id="swGrid"></div>
+    <label class="custom"><input type="color" id="customCol" value="#7b3fe4"> Custom colour</label>
+    <b class="mhead">Size <output id="wOut">1.3</output></b>
+    <input type="range" id="wRange" min="0.5" max="6" step="0.1" value="1.3" aria-label="Pen size">
+    <b class="mhead">Saved pens <small>tap to use, hold or right-click to forget</small></b>
+    <div class="favs" id="favs"></div>
+    <button type="button" id="favAdd" class="ghost">+ Save this pen</button>
+  </div>
+
+  <div class="pop tplpop" id="tplPop" hidden>
+    <b class="mhead" id="tplHead">Add a page after page 1</b>
+    <div class="tpls" id="tpls">
+      <button type="button" data-tpl="blank"><i class="tp tp-blank"></i><span>Blank</span></button>
+      <button type="button" data-tpl="lined"><i class="tp tp-lined"></i><span>Lined</span></button>
+      <button type="button" data-tpl="squared"><i class="tp tp-squared"></i><span>Squared</span></button>
+      <button type="button" data-tpl="dotted"><i class="tp tp-dotted"></i><span>Dotted</span></button>
+      <button type="button" data-tpl="graph"><i class="tp tp-graph"></i><span>Graph (mm)</span></button>
+      <button type="button" data-tpl="dup"><i class="tp tp-dup"></i><span>Copy of this page</span></button>
+    </div>
+  </div>
+
+  <aside class="side" id="side" hidden aria-label="Pages">
+    <div class="sidehead"><b>Pages</b><span class="grow"></span><span class="sidecount" id="sideCount"></span><button class="ib sm" id="sideClose" aria-label="Close pages" title="Close (Esc)"><svg><use href="#i-x"/></svg></button></div>
+    <ol class="thumbs" id="thumbs"></ol>
+    <p class="sidetip">Drag to reorder · right-click or ⋯ for more</p>
+  </aside>
+
+  <div class="dock" id="dock">
+    <button class="ib" id="zout" title="Zoom out (⌘/Ctrl −)" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
+    <button class="zl" id="zfit" title="Fit width (⌘/Ctrl 0)">100%</button>
+    <button class="ib" id="zin" title="Zoom in (⌘/Ctrl +)" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button>
+    <button class="ib" id="bookBtn" title="Two pages side by side" aria-label="Two-page view"><svg><use href="#i-book"/></svg></button>
+    <button class="pageind" id="pageInd" title="Jump to a question or page"></button>
   </div>
 
   <div class="subbar" id="boxBar" hidden>
@@ -236,7 +364,6 @@
   <div class="pages" id="pages"></div>
   <button class="flagfloat" id="flagFloat" hidden>⚑ Flag</button>
   <button class="flagfloat codefloat" id="codeFloat" hidden>&lt;/&gt; Code</button>
-  <button class="pageind" id="pageInd" title="Jump to a question or page"></button>
 </div>
 
 <!-- ============ DIALOGS ============ -->
@@ -365,6 +492,13 @@
   <div class="row"><button type="button" id="adminClose">Close</button></div>
 </dialog>
 
+<dialog id="palDlg" class="pal" aria-label="Command palette">
+  <div class="palin"><svg><use href="#i-cmd"/></svg><input id="palIn" placeholder="Type a command, a tool, a question (4b) or a page (p5)…" aria-label="Command" autocomplete="off" spellcheck="false" autocapitalize="off"><kbd>esc</kbd></div>
+  <ul class="pallist" id="palList" role="listbox"></ul>
+  <div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>↵</kbd> run</span><span><kbd>⌘K</kbd> open any time</span></div>
+</dialog>
+<input type="file" id="imgFile" accept="image/*" hidden>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="busy" id="busy" hidden><div class="busy-in"><div class="spin"></div><div id="busyTxt">Working…</div><div class="bar2"><i id="busyBar"></i></div></div></div>
 
@@ -388,6 +522,7 @@
 <script src="topics.js"></script>
 <script src="girolib.js"></script>
 <script src="hubdock.js"></script>
+<script src="studio.js"></script>
 <script>fetch("/api/config").then(r => r.json()).then(c => { if (c.hubUrl) HubDock.init(c.hubUrl); }).catch(() => {});</script>
 </body>
 </html>

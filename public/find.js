@@ -150,7 +150,7 @@ const Find = window.Find = (() => {
     if (!doc) return;
     hideJump && hideJump();
     const pop = $("#findPop"); pop.hidden = false;
-    const r = $("#findBtn").getBoundingClientRect(), W = Math.min(380, window.innerWidth - 16);
+    const fb = $("#findBtn"), r = (fb.offsetParent ? fb : $("#moreBtn")).getBoundingClientRect(), W = Math.min(380, window.innerWidth - 16);
     pop.style.width = W + "px"; pop.style.left = clamp(r.right - W, 8, window.innerWidth - W - 8) + "px"; pop.style.top = r.bottom + 6 + "px";
     const inp = $("#findIn"); if (text) inp.value = text;
     inp.focus(); inp.select();
