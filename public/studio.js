@@ -965,7 +965,7 @@ window.Studio = (() => {
   const SYMS = {
     alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", eps: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ", lambda: "λ", lamda: "λ", mu: "μ", nu: "ν", xi: "ξ", omicron: "ο", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", upsilon: "υ", phi: "φ", varphi: "ϕ", chi: "χ", psi: "ψ", omega: "ω",
     Alpha: "Α", Beta: "Β", Gamma: "Γ", Delta: "Δ", Epsilon: "Ε", Zeta: "Ζ", Eta: "Η", Theta: "Θ", Iota: "Ι", Kappa: "Κ", Lambda: "Λ", Mu: "Μ", Nu: "Ν", Xi: "Ξ", Pi: "Π", Rho: "Ρ", Sigma: "Σ", Tau: "Τ", Upsilon: "Υ", Phi: "Φ", Chi: "Χ", Psi: "Ψ", Omega: "Ω",
-    times: "×", x: "×", div: "÷", pm: "±", "+-": "±", mp: "∓", "-+": "∓", cdot: "·", dot: "·", deg: "°", degree: "°", degrees: "°", degc: "°C", degC: "°C", degf: "°F", sqrt: "√", root: "√", cbrt: "∛", inf: "∞", infinity: "∞", infty: "∞",
+    times: "×", x: "×", div: "÷", pm: "±", "+-": "±", mp: "∓", "-+": "∓", cdot: "·", dot: "·", deg: "°", degree: "°", degrees: "°", degc: "°C", degC: "°C", degf: "°F", sqrt: "√", root: "√", cbrt: "∛", qrt: "∜", inf: "∞", infinity: "∞", infty: "∞",
     approx: "≈", "~": "≈", "~=": "≈", ne: "≠", neq: "≠", "!=": "≠", "=/=": "≠", le: "≤", leq: "≤", "<=": "≤", ge: "≥", geq: "≥", ">=": "≥", ll: "≪", "<<": "≪", gg: "≫", ">>": "≫", equiv: "≡", "===": "≡", propto: "∝", prop: "∝", sim: "∼",
     sum: "∑", prod: "∏", int: "∫", integral: "∫", oint: "∮", iint: "∬", partial: "∂", d: "∂", nabla: "∇", grad: "∇", del: "∇", "->": "→", to: "→", rightarrow: "→", "<-": "←", leftarrow: "←", "<->": "↔", "=>": "⇒", implies: "⇒", "<=>": "⇔", iff: "⇔", up: "↑", down: "↓", uparrow: "↑", downarrow: "↓", eq: "⇌", rightleftharpoons: "⇌", equilibrium: "⇌",
     therefore: "∴", because: "∵", since: "∵", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", supset: "⊃", union: "∪", cup: "∪", intersect: "∩", cap: "∩", forall: "∀", exists: "∃", empty: "∅", emptyset: "∅", not: "¬", and: "∧", or: "∨", xor: "⊕",
@@ -989,6 +989,11 @@ window.Studio = (() => {
     else if ((m = before.match(/\^\(?([+\-−]?\d+(?:\.\d+)?)\)?([^\d.)])$/))) { from = m.index; out = conv(m[1], SUP).replace(".", "·") + m[2]; }
     else if ((m = before.match(/\^([a-zA-Z])([^a-zA-Z])$/)) && SUP[m[1]]) { from = m.index; out = SUP[m[1]] + m[2]; }
     else if ((m = before.match(/_\{([^{}]{1,12})\}$/)) && canConv(m[1], SUB)) { from = m.index; out = conv(m[1], SUB); }
+    else if ((m = before.match(/\{\s*(sqrt|root|cbrt|cuberoot|qrt|4rt)\s*(?:\((.*?)\)|([^{}()]*?))\s*\}$/i)) && (m[2] ?? m[3] ?? "").trim()) {
+      // roots: {sqrt(10)} → √10, {sqrt(x+1)} → √(x+1), {cbrt 8} → ∛8
+      const sign = /^(cbrt|cuberoot)$/i.test(m[1]) ? "∛" : /^(qrt|4rt)$/i.test(m[1]) ? "∜" : "√", inner = (m[2] ?? m[3]).trim();
+      from = m.index; out = sign + (/^[\w.·]+$/.test(inner) ? inner : `(${inner})`);
+    }
     else if ((m = before.match(/\{([^{}\s]{1,16})\}$/)) && symOf(m[1]) != null) { from = m.index; out = symOf(m[1]); }
     else if ((m = before.match(/([A-Za-z)\]])_(\d+)(\D)$/))) { from = m.index + m[1].length; out = conv(m[2], SUB) + m[3]; }
     if (out == null) return;

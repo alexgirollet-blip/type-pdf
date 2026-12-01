@@ -87,6 +87,10 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   ok(live === "5.5×10⁻⁴", "the power formats while you're still typing it (nothing after it yet)", live);
   await pg.keyboard.type(" m^^2");
   ok(await pg.evaluate(() => document.activeElement.value) === "5.5×10⁻⁴ m^2", "^^ types a plain ^");
+  await pg.evaluate(() => { const ta = document.activeElement; ta.value = ""; ta.dispatchEvent(new Event("input")); });
+  await pg.keyboard.type("{sqrt(10)} {sqrt(x+1)} {cbrt 8} {sqrt}");
+  const roots = await pg.evaluate(() => document.activeElement.value);
+  ok(roots === "√10 √(x+1) ∛8 √", "{sqrt(10)}, {sqrt(x+1)}, {cbrt 8} and {sqrt} become roots", roots);
   await pg.keyboard.press("Escape");
 
   console.log("Text tool: double-click and drag to search an area");
