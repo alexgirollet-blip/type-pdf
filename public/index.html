@@ -107,6 +107,7 @@
         <li><b>Edit printed text (W):</b> click a printed word or drag across several and retype it. It keeps the paper's own font and size, not your answer font.</li>
         <li><b>Snip (X):</b> drag a box to copy part of a page as a picture, then paste it anywhere (⌘/Ctrl+V) and resize it from a corner. ⋯ → Insert image adds a photo.</li>
         <li><b>Find answer spaces in an area:</b> with Text, double-click and drag over the area.</li>
+        <li><b>Roots and fractions:</b> type <i>{sqrt</i> (or <i>{cbrt</i>, <i>{frac</i>) and type into the box; → leaves it, ← goes back in. <b>Maths working</b> (⋯): after a sum, Tab writes = and the answer.</li>
         <li><b>Maths:</b> ⌘/Ctrl+Shift+= for superscript, ⌘/Ctrl+Shift+− for subscript. <i>3.2x10^-6</i>, <i>v^2</i> and <i>H_2O</i> format themselves; <i>{theta}</i>, <i>{deg}</i>, <i>{>=}</i>, <i>{ohm}</i> become θ ° ≥ Ω.</li>
         <li><b>Past papers:</b> open <b>Past paper finder</b>, pick a subject or search (e.g. <i>OCR computer science component 2 2019</i>), then click tags to narrow it down by level (AS or A level), exam board, paper, year, series and question paper / mark scheme. <b>Add &amp; open</b> puts it in your papers. <b>Physics mock papers</b> in the subject list opens the Save My Exams mocks (question paper or mark scheme).</li>
         <li><b>Type:</b> click any dotted line, ruled line, empty table cell or answer box and type. Text sits on the lines, shrinks if you write a lot, and the page grows if it still doesn't fit.</li>
@@ -247,6 +248,7 @@
   <div class="pop menupop" id="morePop" hidden role="menu" aria-label="More">
     <div class="mgrp">
       <button type="button" id="paletteBtn" role="menuitem"><svg><use href="#i-cmd"/></svg><span>Command palette</span><kbd>⌘K</kbd></button>
+      <button type="button" id="mathBtn" role="menuitemcheckbox" title="When you've typed a sum (3×4, √10, 5.5×10⁻⁴ × 2 …), a faint = answer shows: Tab writes it in"><svg><use href="#i-cmd"/></svg><span>Maths working <small>Tab fills in = answer</small></span></button>
       <button type="button" id="hintBtn" role="menuitemcheckbox" title="Highlight every answer space"><svg><use href="#i-eye"/></svg><span>Show answer spaces</span></button>
       <button type="button" id="flagsBtn" role="menuitem" title="Flagged answer spaces"><svg><use href="#i-flag"/></svg><span class="flaglbl">Flags</span></button>
       <button type="button" id="aiBtn" role="menuitem" title="Typed answers as JSON plus only the handwritten work as a PDF; Mark with AI or Claude"><svg><use href="#i-robot"/></svg><span>Mark with AI / Export for AI</span></button>
@@ -267,7 +269,7 @@
       <div class="seg themeseg" role="radiogroup" aria-label="Theme">
         <button type="button" data-theme="auto" role="radio">Auto</button><button type="button" data-theme="light" role="radio">Light</button><button type="button" data-theme="dark" role="radio">Dark</button>
       </div>
-      <button type="button" id="pinBtn" role="menuitemcheckbox" title="Stop the toolbar shrinking while you work"><svg><use href="#i-pin"/></svg><span>Keep toolbar full size</span></button>
+      <button type="button" id="pinBtn" role="menuitemcheckbox" title="Stop the toolbar fading while you work"><svg><use href="#i-pin"/></svg><span>Keep toolbar fully visible</span></button>
     </div>
   </div>
 
@@ -523,6 +525,7 @@
 <script src="girolib.js"></script>
 <script src="hubdock.js"></script>
 <script src="studio.js"></script>
+<script src="maths.js"></script>
 <script>fetch("/api/config").then(r => r.json()).then(c => { if (c.hubUrl) HubDock.init(c.hubUrl); }).catch(() => {});</script>
 </body>
 </html>

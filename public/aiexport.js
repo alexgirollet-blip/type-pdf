@@ -163,7 +163,16 @@ function gapLabel(p, r, k, cells) {
 const withRegions = (e, regs) => Object.defineProperty(e, "_r", { value: regs.map(([p, r]) => ({ p, id: r.id })), enumerable: false });
 // a stable id from a part label: "3(a)(iii)" → "3a-iii", "06.2" → "6.2", "E1(a)" → "e1a", "4-2 M3(b)" → "4-2m3b"
 const idOfLabel = q => String(q).toLowerCase().replace(/^0+(?=\d)/, "").replace(/\)\s*\(/g, "-").replace(/[()\s]/g, "") || "q";
-function aiJSON(withQuestion) {
+// answers go to the AI as plain text: the invisible marks round roots and fractions are left out
+function aiJSON(withQuestion) { return tpPlain(aiJSON0(withQuestion)); }
+function tpPlain(o, seen = new WeakSet()) {
+  if (typeof o === "string") return o.replace(/[\u2061\u2063]/g, "");
+  if (!o || typeof o !== "object" || seen.has(o) || (typeof Node !== "undefined" && o instanceof Node)) return o;
+  seen.add(o);
+  for (const k of Object.keys(o)) if (k[0] !== "_") { const v = o[k]; if (typeof v === "string") o[k] = tpPlain(v); else if (v && typeof v === "object") tpPlain(v, seen); }
+  return o;
+}
+function aiJSON0(withQuestion) {
   const M = aiModel(), list = [];
   const done = id => !!(doc.text[id] || "").trim();
   for (const pt of M.order) {

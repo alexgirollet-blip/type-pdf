@@ -88,9 +88,36 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   await pg.keyboard.type(" m^^2");
   ok(await pg.evaluate(() => document.activeElement.value) === "5.5×10⁻⁴ m^2", "^^ types a plain ^");
   await pg.evaluate(() => { const ta = document.activeElement; ta.value = ""; ta.dispatchEvent(new Event("input")); });
+  const plainVal = () => pg.evaluate(() => document.activeElement.value.replace(/[\u2061\u2063]/g, ""));
+  const marked = () => pg.evaluate(() => document.activeElement.value.replace(/\u2061/g, "[").replace(/\u2063/g, "]"));
   await pg.keyboard.type("{sqrt(10)} {sqrt(x+1)} {cbrt 8} {sqrt}");
-  const roots = await pg.evaluate(() => document.activeElement.value);
-  ok(roots === "√10 √(x+1) ∛8 √", "{sqrt(10)}, {sqrt(x+1)}, {cbrt 8} and {sqrt} become roots", roots);
+  const roots = await marked();
+  ok(roots === "√[10] √[x+1] ∛[8] √[]", "{sqrt(10)}, {sqrt(x+1)}, {cbrt 8} and {sqrt} become roots you type into (old habits still work)", roots);
+  // calculator-style: {sqrt makes the root straight away; → leaves it, ← steps back in
+  await pg.evaluate(() => { const ta = document.activeElement; ta.value = ""; ta.dispatchEvent(new Event("input")); });
+  await pg.keyboard.type("V = {sqrt");
+  ok(await marked() === "V = √[]", "typing {sqrt makes a root at once");
+  await pg.keyboard.type("10"); await pg.waitForTimeout(100);
+  ok(await pg.evaluate(() => !!document.querySelector(".mfx.mbar.on") && !!document.querySelector(".mfx.mslot")), "a bar shows over it, and the box you're typing in is highlighted");
+  await pg.keyboard.press("ArrowRight"); await pg.keyboard.type(" × 2");
+  ok(await marked() === "V = √[10] × 2", "→ steps out of the root, so the rest goes after it", await marked());
+  console.log("Maths working");
+  await pg.waitForTimeout(150);
+  const gh = await pg.evaluate(() => { const g = document.querySelector(".mghost"); return g && !g.hidden ? g.firstChild.textContent : null; });
+  ok(gh === " = 6.32456", "a sum shows a faint = answer", gh);
+  await pg.keyboard.press("Tab");
+  ok(await plainVal() === "V = √10 × 2 = 6.32456", "Tab writes it in", await plainVal());
+  await pg.keyboard.press("Enter"); await pg.keyboard.type("{frac"); await pg.keyboard.type("12"); await pg.keyboard.press("ArrowDown"); await pg.keyboard.type("5"); await pg.keyboard.press("ArrowRight"); await pg.keyboard.type(" + 1 =");
+  await pg.waitForTimeout(150); await pg.keyboard.press("Tab");
+  ok((await plainVal()).endsWith("\n¹²⁄₅ + 1 = 3.4"), "fractions: top, ↓ to the bottom, → out; and they add up", await plainVal());
+  for (const t of ["pages 3-5", "on 12/05/2024", "at 10:30", "question 4", "x = 2"]) {
+    await pg.keyboard.press("Enter"); await pg.keyboard.type(t); await pg.waitForTimeout(120);
+    ok(await pg.evaluate(() => { const g = document.querySelector(".mghost"); return !g || g.hidden; }), `no suggestion for "${t}"`);
+  }
+  await pg.keyboard.press("Enter"); await pg.keyboard.type("{sqrt"); await pg.keyboard.type("9"); await pg.keyboard.press("ArrowRight");
+  await pg.keyboard.press("Backspace"); await pg.keyboard.press("Backspace"); await pg.keyboard.press("Backspace");
+  ok(!(await plainVal()).split("\n").pop(), "Backspace steps into a root, then clears it");
+  ok(await pg.evaluate(() => { const r = doc.pages[1].regions.find(r => r.kind === "lines"); return !r.code; }), "maths working never flips the box into code mode");
   await pg.keyboard.press("Escape");
 
   console.log("Text tool: double-click and drag to search an area");
@@ -125,10 +152,10 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   await pg.waitForFunction(n1 => doc.pages.length === n1 + 1, await n(), { timeout: 20000 }).then(() => ok(true, "running a command (add a squared page) works")).catch(() => ok(false, "running a command (add a squared page) works"));
   await pg.waitForTimeout(800);
   await pg.mouse.move(700, 600);
-  await pg.evaluate(() => { $("#pages").scrollTop = 300; }); await pg.waitForTimeout(80); await pg.evaluate(() => { $("#pages").scrollTop = 900; }); await pg.waitForTimeout(400);
-  ok(await pg.evaluate(() => $("#bar").classList.contains("slim")), "the toolbar shrinks as you scroll down");
+  await pg.evaluate(() => { window.__barH = $("#bar").offsetHeight; $("#pages").scrollTop = 300; }); await pg.waitForTimeout(80); await pg.evaluate(() => { $("#pages").scrollTop = 900; }); await pg.waitForTimeout(400);
+  ok(await pg.evaluate(() => { const b = $("#bar"); return b.classList.contains("slim") && b.offsetHeight === window.__barH; }), "the toolbar steps back (fades) as you scroll down, without changing size", await pg.evaluate(() => [$("#bar").className, $("#bar").offsetHeight, window.__barH, document.activeElement.id || document.activeElement.className]));
   await pg.mouse.move(700, 20); await pg.waitForTimeout(400);
-  ok(await pg.evaluate(() => !$("#bar").classList.contains("slim")), "and opens again when the mouse goes to the top");
+  ok(await pg.evaluate(() => !$("#bar").classList.contains("slim")), "and comes back when the mouse goes to the top");
 
   ok(!errs.length, "no page errors", errs);
   await b.close();

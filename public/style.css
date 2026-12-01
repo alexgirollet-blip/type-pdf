@@ -113,7 +113,7 @@ kbd{font:600 11px/1 var(--ui);padding:3px 6px;border-radius:6px;background:var(-
 .bar{position:absolute;z-index:30;top:max(10px,env(safe-area-inset-top));left:calc(50% + var(--side-w) / 2);transform:translateX(-50%);width:max-content;max-width:calc(100% - var(--side-w) - 24px);will-change:transform;
   display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:6px 10px;padding:6px;border-radius:var(--r-lg);
   color:var(--fg);background:var(--glass);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);border:1px solid var(--glass-edge);box-shadow:var(--shadow-2);
-  transition:left .45s var(--ease),padding .45s var(--ease),gap .45s var(--ease),border-radius .45s var(--ease),box-shadow .45s var(--ease)}
+  transition:left .45s var(--ease),opacity .5s var(--ease),box-shadow .45s var(--ease)}
 .bar-l,.bar-c,.bar-r{display:flex;align-items:center;gap:6px;min-width:0;transition:gap .45s var(--ease)}
 .bar-c{flex-wrap:nowrap;justify-content:center;gap:8px}
 .bar-r{justify-content:flex-end}
@@ -179,21 +179,9 @@ button.sw-more::after{background:conic-gradient(#ff4f9a,#ffbe2e,#14c296,#3aa0ff,
 .bar.two{display:grid;grid-template-columns:auto 1fr auto;width:calc(100% - var(--side-w) - 24px);row-gap:4px}
 .bar.two .bar-l{grid-area:1/1}.bar.two .bar-r{grid-area:1/3}
 .bar.two .bar-c{grid-area:2/1/3/4;justify-content:center;flex-wrap:wrap;padding-top:4px;border-top:1px solid var(--line)}
-.bar.slim{display:flex;width:max-content;padding:3px;gap:4px;border-radius:18px;max-width:calc(100% - var(--side-w) - 24px)}
-.bar.slim .bar-c{border-top:0;padding-top:0;flex-wrap:nowrap}
-/* changing size: the outline morphs, the contents fade through */
-.bar.morph{overflow:hidden}
-.bar.morph>*{animation:barfade .42s var(--ease) both}
-@keyframes barfade{0%{opacity:0;transform:translateY(-3px)}35%{opacity:0;transform:translateY(-3px)}100%{opacity:1;transform:none}}
-.bar.slim .opt,.bar.slim .bar-r .lbl,.bar.slim .bar-l .lbl,.bar.slim #timerBtn:not(.run) #timerTxt,.bar.slim #marksBtn:not(.has){display:none!important}.bar.slim .bar-r .tb{padding:0 8px!important}
-
-.bar.slim button{min-height:32px;min-width:32px}
-.bar.slim .ib{width:32px}
-.bar.slim button.sw{width:30px;min-width:30px!important}
-.bar.slim button.sw::after{inset:8px}.bar.slim button.sw.on::after{inset:8px}
-.bar.slim .primary{padding:0 9px}
-.bar.slim svg{width:18px;height:18px}
-.bar.slim .seg{padding:2px}
+/* while you work the bar steps back (fades a little); nothing in it moves. Mouse near it, or Esc, brings it back */
+.bar.slim{opacity:.42}
+.bar.slim:hover,.bar.slim:focus-within{opacity:1}
 @media (max-width:1580px){.bar-r .lbl,.count{display:none}.bar-r .tb{padding:0!important;width:38px}.bar .primary .lbl{display:inline}.bar .primary{width:auto!important}#timerBtn:not(.run):not(.low) #timerTxt{display:none}#timerBtn.run,#timerBtn.low{width:auto;padding:0 10px!important}}
 @media (max-width:1700px){.sizes{display:none!important}}
 @media (max-width:1580px){#findBtn,#addPageBtn{display:none!important}}
@@ -872,3 +860,14 @@ button.pageind:hover{background:rgba(20,26,24,.95)}
 @keyframes floatin{from{opacity:0;transform:translateX(-6px) scale(.9)}}
 /* superscripts and subscripts (² ₂ ⁻⁴) in typed answers: drawn from a font whose small figures are a readable size, a little larger */
 @font-face{font-family:"TP-sup";src:url(fonts/DejaVuSans.ttf) format("truetype");unicode-range:U+00B2-00B3,U+00B9,U+2070-209F,U+1D2C-1D6A,U+02B0-02B8,U+1DBF;size-adjust:132%;font-display:block}
+/* maths: the bar over a root, the box you're typing in, the faint = answer */
+.page .mfx{position:absolute;pointer-events:none;z-index:4;font-style:normal}
+.page .mbar{border-radius:1px}
+.page .mbar.on{background:var(--violet)}
+.page .mslot{border-radius:3px;background:rgba(91,76,255,.10);box-shadow:inset 0 0 0 1px rgba(91,76,255,.45)}
+.page .mph{border:1px dashed rgba(91,76,255,.55);border-radius:2px}
+.page .mghost{position:absolute;z-index:5;pointer-events:none;white-space:pre;color:rgba(91,76,255,.6);display:inline-flex;align-items:center;gap:.35em}
+.page .mghost kbd{font-size:max(9px,.42em);padding:1px 4px;border-radius:4px;background:rgba(91,76,255,.1);border:1px solid rgba(91,76,255,.3);color:rgba(91,76,255,.85);box-shadow:none;line-height:1.2}
+.page .mghost[hidden]{display:none}
+.menupop .mgrp>button small{display:block;font-size:11px;font-weight:500;color:var(--muted)}
+@font-face{font-family:"TP-math";src:url(fonts/DejaVuSans.ttf) format("truetype");unicode-range:U+221A-221C,U+2044;font-display:block}
