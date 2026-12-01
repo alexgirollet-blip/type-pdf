@@ -15,7 +15,7 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"] });
   const pg = await ctx.newPage();
-  const errs = []; pg.on("pageerror", e => errs.push(e.message));
+  const errs = []; pg.on("pageerror", e => { errs.push(e.message); if (process.env.DBG) console.log(e.stack.split("\n").slice(0, 8).join("\n")); });
   pg.on("dialog", d => d.accept());
   await pg.goto(URL_);
   await pg.setInputFiles("#file", PDF);
@@ -81,6 +81,12 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   await pg.keyboard.press("Control+Shift+Minus"); await pg.keyboard.type("max"); await pg.keyboard.press("Control+Shift+Minus");
   const typed = await pg.evaluate(() => document.activeElement.value);
   ok(typed === "E = 3.2×10⁻⁶ J, θ = 30°, H₂O, v² and ≥ ⁿ⁺¹ xₘₐₓ", "x10^-6, {theta}, {deg}, H_2O, ^2, {>=} and ⌘⇧= / ⌘⇧− all format themselves", typed);
+  await pg.evaluate(() => { const ta = document.activeElement; ta.value = ""; ta.dispatchEvent(new Event("input")); });
+  await pg.keyboard.type("5.5x10^-4");
+  const live = await pg.evaluate(() => document.activeElement.value);
+  ok(live === "5.5×10⁻⁴", "the power formats while you're still typing it (nothing after it yet)", live);
+  await pg.keyboard.type(" m^^2");
+  ok(await pg.evaluate(() => document.activeElement.value) === "5.5×10⁻⁴ m^2", "^^ types a plain ^");
   await pg.keyboard.press("Escape");
 
   console.log("Text tool: double-click and drag to search an area");

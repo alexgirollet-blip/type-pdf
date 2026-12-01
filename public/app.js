@@ -231,7 +231,7 @@ async function detectFont() {
 async function applyFont(refit = true) {
   const key = doc.font && FONTS[doc.font.key] ? doc.font.key : FONT_DEFAULT;
   curFont = FONTS[key];
-  $("#pages").style.setProperty("--ans-font", `"TP-${key}", "PaperSans", sans-serif`);
+  $("#pages").style.setProperty("--ans-font", `"TP-sup", "TP-${key}", "PaperSans", sans-serif`);
   await Promise.all([document.fonts.load(`12px "TP-${key}"`), document.fonts.load("12px PaperMono")]).catch(() => {});
   if (refit && views.length) { doc.pages.forEach((P, p) => { P.regions.forEach(r => { delete doc.fit[r.id]; }); layoutPage(p); P.regions.forEach(r => { if (doc.text[r.id]) queueFit(p, r); }); }); }
   fontMenu();
@@ -1261,7 +1261,8 @@ function composite(p) {
 function fitWidthZoom() {
   const host = $("#pages"), maxW = Math.max(...doc.pages.map(P => P.w));
   const two = bookView && doc.pages.length > 1;
-  return clamp((host.clientWidth - 28 - (two ? 18 : 0)) / (maxW * (two ? 2 : 1)), 0.3, 2.2);
+  const gutter = host.clientWidth > 820 ? 100 : 0;       // room beside the page for the Flag and Code buttons
+  return clamp((host.clientWidth - 28 - gutter - (two ? 18 : 0)) / (maxW * (two ? 2 : 1)), 0.3, 2.2);
 }
 function setZoom(z) {
   zoom = clamp(z, 0.3, 4); fitZoom = fitWidthZoom();
@@ -2360,7 +2361,12 @@ async function exportPDF(marked, opts) {
     const [fb1, fb2] = await fontBytes();
     const sans = await out.embedFont(fb1, { subset: true }), mono = await out.embedFont(fb2, { subset: true });
     const okS = new Set(sans.getCharacterSet()), okM = new Set(mono.getCharacterSet());
-    const clean = (t, set) => [...t].map(ch => ch === "\n" || set.has(ch.codePointAt(0)) ? ch : (ch === "\t" ? "    " : "?")).join("");
+    // characters the answer font hasn't got (², ₂, θ, ≥ … in a handwriting font) are drawn in a fuller font instead of "?"
+    const fbFont = await out.embedFont(await fontFile("DejaVuSans.ttf"), { subset: true }), okF = new Set(fbFont.getCharacterSet());
+    const clean = (t, set) => [...t].map(ch => ch === "\n" || set.has(ch.codePointAt(0)) || okF.has(ch.codePointAt(0)) ? ch : (ch === "\t" ? "    " : "?")).join("");
+    const runsOf = (t, ok) => { const rs = []; for (const ch of t) { const k = ok.has(ch.codePointAt(0)) ? 0 : 1; if (rs.length && rs[rs.length - 1][1] === k) rs[rs.length - 1][0] += ch; else rs.push([ch, k]); } return rs; };
+    const mixFont = (f, ok) => ({ _f: f, _ok: ok, widthOfTextAtSize: (t, sz) => runsOf(t, ok).reduce((w, [x, k]) => w + (k ? fbFont : f).widthOfTextAtSize(x, sz), 0) });
+    const drawMixed = (pg, t, o) => { let x = o.x; for (const [x2, k] of runsOf(t, o.font._ok)) { const f = k ? fbFont : o.font._f; pg.drawText(x2, { ...o, x, font: f }); x += f.widthOfTextAtSize(x2, o.size); } };
     const hex = c => { const n = parseInt(c.slice(1), 16); return rgb((n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255); };
     // copy every page in one go: PDFs whose pages share one bundle of images/fonts then keep sharing it,
     // instead of every page getting its own copy of everything (a 25-page scan once came out at 134 MB)
@@ -2404,7 +2410,7 @@ async function exportPDF(marked, opts) {
           continue;
         }
         if (ansStyle().bg) { const R = regionRect(p, r); page.drawRectangle({ x: tx(R.x0 - 1), y: ty(R.y1 + 1), width: R.x1 - R.x0 + 2, height: R.y1 - R.y0 + 2, color: hex(ansStyle().bg), opacity: 0.45 }); }
-        const font = r.code ? mono : sans, txt = clean(raw, r.code ? okM : okS);
+        const font = r.code ? mixFont(mono, okM) : mixFont(sans, okS), txt = clean(raw, r.code ? okM : okS);
         const R = regionRect(p, r), pad = r.kind === "box" ? 4 : 0, width = r.x1 - r.x0 - 2 * pad;
         const f0 = fitOf(r); let fs = f0.fs, L = f0.L, lines, top;
         for (;;) {
@@ -2421,8 +2427,8 @@ async function exportPDF(marked, opts) {
           if (!ln) return;
           const w = font.widthOfTextAtSize(ln, fs * fontScale(r));
           const x = r.kind === "cell" ? (r.x0 + r.x1) / 2 - w / 2 : r.x0 + pad + (i === 0 ? indentOf(r) : 0);
-          page.drawText(ln, { x: tx(x), y: ty(top + i * L + baseInLine(fs, L)), size: fs * fontScale(r), font, color: ansCol });
-          if (ansStyle().bold) page.drawText(ln, { x: tx(x) + fs * 0.035, y: ty(top + i * L + baseInLine(fs, L)), size: fs * fontScale(r), font, color: ansCol });   // a second pass a hair to the right: bold
+          drawMixed(page, ln, { x: tx(x), y: ty(top + i * L + baseInLine(fs, L)), size: fs * fontScale(r), font, color: ansCol });
+          if (ansStyle().bold) drawMixed(page, ln, { x: tx(x) + fs * 0.035, y: ty(top + i * L + baseInLine(fs, L)), size: fs * fontScale(r), font, color: ansCol });   // a second pass a hair to the right: bold
         });
       }
       if (window.Studio) await Studio.exportEdits(out, page, p, tx, ty);
@@ -2529,18 +2535,23 @@ function placeFlagFloat() {
   b.hidden = false; b.classList.toggle("on", on);
   b.textContent = on ? "⚑ Flagged" : "⚑ Flag";
   b.title = on ? "Remove the flag" : "Flag this to come back to (e.g. to draw it on the iPad, or because it's hard)";
-  // just outside the box, halfway down its right-hand side
-  const ta = r._el;
-  b.style.left = (ta.offsetLeft + ta.offsetWidth + 8) + "px";
-  b.style.top = (ta.offsetTop + ta.offsetHeight / 2 - b.offsetHeight / 2) + "px";
+  // in the margin to the right of the page, level with the box, so they never cover the paper (or, when there's no
+  // margin on screen, just above the box's right-hand end)
+  const ta = r._el, pgR = v.el.getBoundingClientRect(), hostR = $("#pages").getBoundingClientRect();
+  const margin = hostR.right - pgR.right >= 46, c0 = $("#codeFloat"), two = c0 && r.kind !== "cell";
+  b.classList.toggle("inmargin", margin); if (c0) c0.classList.toggle("inmargin", margin);
+  b.textContent = margin ? "⚑" : on ? "⚑ Flagged" : "⚑ Flag"; b.setAttribute("aria-label", on ? "Remove the flag" : "Flag this answer");
+  if (margin) { b.style.left = (v.el.offsetWidth + 8) + "px"; b.style.top = (ta.offsetTop + ta.offsetHeight / 2 - (two ? 38 : 17)) + "px"; }
+  else { b.style.left = Math.max(0, ta.offsetLeft + ta.offsetWidth - 150) + "px"; b.style.top = (ta.offsetTop - b.offsetHeight - 6) + "px"; }
   // the code switch sits just right of the flag
   const c = $("#codeFloat");
   if (c) {
     if (c.parentElement !== v.el) v.el.appendChild(c);
     c.hidden = r.kind === "cell"; c.classList.toggle("on", !!r.code);
-    c.textContent = r.code ? "</> Code on" : "</> Code";
+    c.textContent = margin ? "</>" : r.code ? "</> Code on" : "</> Code"; c.setAttribute("aria-label", r.code ? "Code mode on" : "Code mode");
     c.title = r.code ? "Code mode is on: monospace, no capitals or corrections, Tab indents. Click to turn it off." : "Typing code? Turn on code mode: monospace, no capitals or corrections, Tab indents.";
-    c.style.left = parseFloat(b.style.left) + b.offsetWidth + 4 + "px"; c.style.top = b.style.top;
+    if (margin) { c.style.left = b.style.left; c.style.top = parseFloat(b.style.top) + 40 + "px"; }
+    else { c.style.left = parseFloat(b.style.left) + b.offsetWidth + 4 + "px"; c.style.top = b.style.top; }
   }
 }
 function toggleFlag(p, r) {
