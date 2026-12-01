@@ -47,24 +47,61 @@ window.Studio = (() => {
   const bar = $("#bar"), editor = $("#editor");
   const fine = matchMedia("(hover: hover) and (pointer: fine)");
   let pinned = LS.get("barPin") === "1", slim = false, hoverOpen = false, lastY = 0, run = 0;
-  function animateBar(change) {
-    const w0 = bar.getBoundingClientRect().width;
-    change();
-    const w1 = bar.getBoundingClientRect().width;
-    if (Math.abs(w1 - w0) > 2 && bar.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-      bar.animate([{ width: w0 + "px" }, { width: w1 + "px" }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)" });
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let morphUntil = 0, morphAnim = null;
+  // the bar changes shape: its outline glides from the old size to the new one while the contents fade through
+  function morph(change) {
+    if (calm() || !bar.animate || !bar.offsetParent) { change(); layoutBar(); return; }
+    const a = bar.getBoundingClientRect();
+    if (morphAnim) morphAnim.cancel();
+    change(); layoutBar();
+    const b = bar.getBoundingClientRect();
+    bar.classList.remove("morph"); void bar.offsetWidth; bar.classList.add("morph");
+    morphUntil = performance.now() + 460;
+    morphAnim = bar.animate([{ width: a.width + "px", height: a.height + "px" }, { width: b.width + "px", height: b.height + "px" }], { duration: 420, easing: "cubic-bezier(.22,1,.36,1)" });
+    morphAnim.onfinish = morphAnim.oncancel = () => { morphAnim = null; bar.classList.remove("morph"); placeInd(); };
   }
   function setSlim(on) {
-    if (on && (pinned || !fine.matches || !editorOn() || openPopEl || bar.contains(document.activeElement) && !document.activeElement.matches("body"))) on = false;
+    if (on && (pinned || !fine.matches || !editorOn() || openPopEl || (bar.contains(document.activeElement) && document.activeElement.matches(":focus-visible")))) on = false;
     if (on === slim) return;
-    animateBar(() => { slim = on; bar.classList.toggle("slim", on); });
-    if (!on) measureBar();
+    morph(() => { slim = on; bar.classList.toggle("slim", on); });
   }
   function expandBar() { hoverOpen = false; setSlim(false); }
-  function measureBar() { if (!slim) editor.style.setProperty("--bar-space", Math.round(bar.offsetHeight + bar.offsetTop + 12) + "px"); }
-  new ResizeObserver(() => measureBar()).observe(bar);
+  // one row when everything fits, otherwise two deliberate rows (and the page leaves room for the full bar either way)
+  function layoutBar(force) {
+    if (!slim) {
+      bar.classList.remove("two");
+      const avail = editor.clientWidth - parseFloat(getComputedStyle(editor).getPropertyValue("--side-w") || 0) - 24;
+      bar.style.maxWidth = "none"; const natural = bar.offsetWidth; bar.style.maxWidth = "";     // its width with everything on one row
+      if (natural > avail) bar.classList.add("two");
+      // the space kept above the paper: only changed when the bar really changes size (not a few pixels), so the
+      // paper never shifts as the bar opens and closes
+      const want = Math.round(bar.offsetHeight + bar.offsetTop + 12), cur = parseFloat(editor.style.getPropertyValue("--bar-space")) || 0;
+      if (force || Math.abs(want - cur) > 14) editor.style.setProperty("--bar-space", want + "px");
+    }
+    placeInd(true);
+  }
+  addEventListener("resize", () => { if (editorOn() && !slim) layoutBar(true); });
+  // the gradient pill behind the tool you're using, gliding from one tool to the next
+  const toolStrip = $(".bar .tools"), ind = document.createElement("i"); ind.className = "ind"; toolStrip.prepend(ind); toolStrip.classList.add("has-ind");
+  let indRaf = 0;
+  function placeInd(jump) {
+    const on = $(".tool.on", toolStrip);
+    if (!on || !on.offsetParent) { ind.style.opacity = "0"; return; }
+    ind.style.opacity = "";
+    if (jump) { ind.style.transition = "none"; }
+    ind.style.transform = `translateX(${on.offsetLeft}px)`; ind.style.width = on.offsetWidth + "px";
+    if (jump) { void ind.offsetWidth; ind.style.transition = ""; }
+  }
+  function followInd() {          // the new tool's name is still easing in: keep the pill on it for a moment
+    cancelAnimationFrame(indRaf); const t0 = performance.now();
+    const step = () => { placeInd(); if (performance.now() - t0 < 520) indRaf = requestAnimationFrame(step); };
+    step();
+  }
+  new MutationObserver(followInd).observe(toolStrip, { attributes: true, subtree: true, attributeFilter: ["class"] });
   $("#pages").addEventListener("scroll", () => {
     const y = $("#pages").scrollTop, dy = y - lastY; lastY = y;
+    if (performance.now() < morphUntil) { run = 0; return; }      // the bar is still changing shape: not a scroll by you
     if (y < 30) { if (!hoverOpen) setSlim(false); run = 0; return; }
     run = Math.sign(dy) === Math.sign(run) ? run + dy : dy;
     if (run > 40) setSlim(true);
@@ -75,8 +112,9 @@ window.Studio = (() => {
   document.addEventListener("mousemove", e => {
     if (!editorOn() || !fine.matches) return;
     const b = bar.getBoundingClientRect();
-    if (slim && e.clientY < b.bottom + 18 && e.clientX > b.left - 140 && e.clientX < b.right + 140) { hoverOpen = true; setSlim(false); }
-    else if (hoverOpen && e.clientY > b.bottom + 90 && !openPopEl) { hoverOpen = false; setSlim(true); }
+    if (performance.now() < morphUntil) return;
+    if (slim && e.clientY < b.bottom + 14 && e.clientX > b.left - 120 && e.clientX < b.right + 120) { hoverOpen = true; setSlim(false); }
+    else if (hoverOpen && e.clientY > b.bottom + 110 && !openPopEl && !$("#palDlg").open) { hoverOpen = false; setSlim(true); }
   });
   function setPinned(on) { pinned = on; LS.set("barPin", on ? "1" : "0"); $("#pinBtn").classList.toggle("on", on); $("#pinBtn").setAttribute("aria-checked", on); if (on) setSlim(false); }
 
@@ -321,7 +359,7 @@ window.Studio = (() => {
   function setSide(on) {
     sideOn = on; LS.set("sideOn", on ? "1" : "0");
     editor.classList.toggle("side-open", on); $("#side").hidden = !on; $("#sideBtn").classList.toggle("on", on); $("#sideBtn").setAttribute("aria-pressed", on);
-    if (editorOn()) { const keep = currentPage(); setTimeout(() => { setZoom(Math.abs(zoom - fitZoom) < 0.01 ? fitWidthZoom() : zoom); const v = views[keep]; if (v) $("#pages").scrollTop = v.el.offsetTop - 80; }, 320); }
+    if (editorOn()) { const keep = currentPage(); layoutBar(); setTimeout(() => { layoutBar(); setZoom(Math.abs(zoom - fitZoom) < 0.01 ? fitWidthZoom() : zoom); const v = views[keep]; if (v) $("#pages").scrollTop = v.el.offsetTop - 80; }, 320); }
     if (on) renderSide();
   }
   $("#sideBtn").onclick = () => setSide(!sideOn);
@@ -876,18 +914,58 @@ window.Studio = (() => {
       setScriptMode(ta, scriptMode && scriptMode.ta === ta && scriptMode.kind === kind ? null : kind);
       return;
     }
+    // ^ and _ work straight away: ^ then -4 types ⁻⁴ as you go (x10 before it becomes ×10), _ after a letter then 2 types ₂.
+    // The first other key carries on as normal text. ^^ or __ types the character itself; { after it starts a ^{…} group.
+    if (!mod && !e.altKey && !ta.classList.contains("code")) {
+      if (auto && auto.ta === ta) {
+        const k = e.key, map = auto.kind === "sup" ? SUP : SUB, own = auto.kind === "sup" ? "^" : "_";
+        const stop = () => { auto = null; showAuto(null); };
+        if (k === "Shift" || k === "CapsLock") return;
+        if (!auto.n && k === own) { e.preventDefault(); e.stopPropagation(); stop(); putText(ta, ta.selectionStart, ta.selectionEnd, own); return; }
+        if (!auto.n && k === "{") { e.preventDefault(); e.stopPropagation(); stop(); putText(ta, ta.selectionStart, ta.selectionEnd, own + "{"); return; }
+        if (!auto.n && (k === "Backspace" || k === "Escape")) { e.preventDefault(); e.stopPropagation(); stop(); return; }
+        const digit = /^[0-9]$/.test(k), sign = !auto.n && /^[+\-−]$/.test(k), letter = !auto.n && /^[a-zA-Z]$/.test(k) && map[k];
+        if (digit || sign || letter) {
+          e.preventDefault(); e.stopPropagation();
+          putText(ta, ta.selectionStart, ta.selectionEnd, map[k]); auto.n++;
+          if (letter) stop();
+          timesTen(ta); return;
+        }
+        stop();                     // anything else: back to normal writing, and the key types as usual
+      }
+      if (e.key === "^" || (e.key === "_" && /[A-Za-z0-9)\]]$/.test(ta.value.slice(0, ta.selectionStart)))) {
+        e.preventDefault(); e.stopPropagation(); auto = { ta, kind: e.key === "^" ? "sup" : "sub", n: 0 }; showAuto(auto); return;
+      }
+    }
     if (scriptMode && scriptMode.ta === ta && !mod && !e.altKey) {
       if (e.key === " " || e.key === "Enter" || e.key === "Escape" || e.key === "Tab") { setScriptMode(null); if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); } return; }
-      if (e.key.length === 1) { const m = (scriptMode.kind === "sup" ? SUP : SUB)[e.key]; if (m) { e.preventDefault(); e.stopPropagation(); putText(ta, ta.selectionStart, ta.selectionEnd, m); } }
+      if (e.key.length === 1) { const m = (scriptMode.kind === "sup" ? SUP : SUB)[e.key]; if (m) { e.preventDefault(); e.stopPropagation(); putText(ta, ta.selectionStart, ta.selectionEnd, m); if (scriptMode.kind === "sup") timesTen(ta); } }
     }
   }, true);
-  document.addEventListener("focusout", e => { if (scriptMode && e.target === scriptMode.ta) setScriptMode(null); });
+  document.addEventListener("focusout", e => { if (scriptMode && e.target === scriptMode.ta) setScriptMode(null); if (auto && e.target === auto.ta) { auto = null; showAuto(null); } });
+  let auto = null;      // { ta, kind, n }: just after ^ or _
+  function showAuto(a) {
+    let tag = $("#scriptTag");
+    if (!tag) { tag = document.createElement("div"); tag.id = "scriptTag"; tag.className = "scripttag"; tag.setAttribute("role", "status"); document.body.appendChild(tag); }
+    if (!a) { if (!scriptMode) tag.hidden = true; return; }
+    tag.innerHTML = a.kind === "sup" ? "x<sup>n</sup> Power: type it" : "x<sub>n</sub> Subscript: type it";
+    tag.innerHTML += ` <small>${a.kind === "sup" ? "^^" : "__"} for the character itself</small>`;
+    const r = caretBox(a.ta); tag.hidden = false; tag.style.left = clamp(r.left - 10, 8, innerWidth - 260) + "px"; tag.style.top = Math.max(8, r.top - 34) + "px";
+  }
+  // where the caret is on screen (the custom caret if it's showing, else the box)
+  function caretBox(ta) { const c = document.querySelector(".page .tcaret:not([hidden])"); return (c || ta).getBoundingClientRect(); }
+  // 5.5x10⁻⁴ → 5.5×10⁻⁴ as soon as the power starts
+  function timesTen(ta) {
+    const c = ta.selectionStart, before = ta.value.slice(0, c), m = before.match(/(\d)\s*[xX*]\s*10([⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/);
+    if (!m) return;
+    const out = `${m[1]}×10${m[2]}`; putText(ta, m.index, c, out, m.index + out.length);
+  }
 
   // {name} → symbol, as soon as the } is typed: {theta} θ, {Delta} Δ, {deg} °, {>=} ≥, {->} →, {ohm} Ω …
   const SYMS = {
     alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", eps: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ", lambda: "λ", lamda: "λ", mu: "μ", nu: "ν", xi: "ξ", omicron: "ο", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", upsilon: "υ", phi: "φ", varphi: "ϕ", chi: "χ", psi: "ψ", omega: "ω",
     Alpha: "Α", Beta: "Β", Gamma: "Γ", Delta: "Δ", Epsilon: "Ε", Zeta: "Ζ", Eta: "Η", Theta: "Θ", Iota: "Ι", Kappa: "Κ", Lambda: "Λ", Mu: "Μ", Nu: "Ν", Xi: "Ξ", Pi: "Π", Rho: "Ρ", Sigma: "Σ", Tau: "Τ", Upsilon: "Υ", Phi: "Φ", Chi: "Χ", Psi: "Ψ", Omega: "Ω",
-    times: "×", x: "×", div: "÷", pm: "±", "+-": "±", mp: "∓", "-+": "∓", cdot: "·", dot: "·", deg: "°", degree: "°", degrees: "°", degc: "°C", degC: "°C", degf: "°F", sqrt: "√", root: "√", cbrt: "∛", inf: "∞", infinity: "∞", infty: "∞",
+    times: "×", x: "×", div: "÷", pm: "±", "+-": "±", mp: "∓", "-+": "∓", cdot: "·", dot: "·", deg: "°", degree: "°", degrees: "°", degc: "°C", degC: "°C", degf: "°F", sqrt: "√", root: "√", cbrt: "∛", qrt: "∜", inf: "∞", infinity: "∞", infty: "∞",
     approx: "≈", "~": "≈", "~=": "≈", ne: "≠", neq: "≠", "!=": "≠", "=/=": "≠", le: "≤", leq: "≤", "<=": "≤", ge: "≥", geq: "≥", ">=": "≥", ll: "≪", "<<": "≪", gg: "≫", ">>": "≫", equiv: "≡", "===": "≡", propto: "∝", prop: "∝", sim: "∼",
     sum: "∑", prod: "∏", int: "∫", integral: "∫", oint: "∮", iint: "∬", partial: "∂", d: "∂", nabla: "∇", grad: "∇", del: "∇", "->": "→", to: "→", rightarrow: "→", "<-": "←", leftarrow: "←", "<->": "↔", "=>": "⇒", implies: "⇒", "<=>": "⇔", iff: "⇔", up: "↑", down: "↓", uparrow: "↑", downarrow: "↓", eq: "⇌", rightleftharpoons: "⇌", equilibrium: "⇌",
     therefore: "∴", because: "∵", since: "∵", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", supset: "⊃", union: "∪", cup: "∪", intersect: "∩", cap: "∩", forall: "∀", exists: "∃", empty: "∅", emptyset: "∅", not: "¬", and: "∧", or: "∨", xor: "⊕",
@@ -911,6 +989,11 @@ window.Studio = (() => {
     else if ((m = before.match(/\^\(?([+\-−]?\d+(?:\.\d+)?)\)?([^\d.)])$/))) { from = m.index; out = conv(m[1], SUP).replace(".", "·") + m[2]; }
     else if ((m = before.match(/\^([a-zA-Z])([^a-zA-Z])$/)) && SUP[m[1]]) { from = m.index; out = SUP[m[1]] + m[2]; }
     else if ((m = before.match(/_\{([^{}]{1,12})\}$/)) && canConv(m[1], SUB)) { from = m.index; out = conv(m[1], SUB); }
+    else if ((m = before.match(/\{\s*(sqrt|root|cbrt|cuberoot|qrt|4rt)\s*(?:\((.*?)\)|([^{}()]*?))\s*\}$/i)) && (m[2] ?? m[3] ?? "").trim()) {
+      // roots: {sqrt(10)} → √10, {sqrt(x+1)} → √(x+1), {cbrt 8} → ∛8
+      const sign = /^(cbrt|cuberoot)$/i.test(m[1]) ? "∛" : /^(qrt|4rt)$/i.test(m[1]) ? "∜" : "√", inner = (m[2] ?? m[3]).trim();
+      from = m.index; out = sign + (/^[\w.·]+$/.test(inner) ? inner : `(${inner})`);
+    }
     else if ((m = before.match(/\{([^{}\s]{1,16})\}$/)) && symOf(m[1]) != null) { from = m.index; out = symOf(m[1]); }
     else if ((m = before.match(/([A-Za-z)\]])_(\d+)(\D)$/))) { from = m.index + m[1].length; out = conv(m[2], SUB) + m[3]; }
     if (out == null) return;
@@ -951,12 +1034,12 @@ window.Studio = (() => {
   window.showHome = async function (force) { closePops(); closeEditor(); if ($("#palDlg").open) $("#palDlg").close(); pageUndo = null; wordCache.clear(); await _showHome(force); };
   const _openDoc = openDoc;
   window.openDoc = async function (d, fresh) {
-    pageUndo = null; wordCache.clear(); slim = false; bar.classList.remove("slim"); lastY = 0;
+    pageUndo = null; wordCache.clear(); slim = false; bar.classList.remove("slim", "morph"); lastY = 0;
     await _openDoc(d, fresh);
     editor.classList.toggle("side-open", sideOn); $("#side").hidden = !sideOn; $("#sideBtn").classList.toggle("on", sideOn);
     if (sideOn) setZoom(fitWidthZoom());
     $("#penMoreBtn").style.setProperty("--c", colour);
-    measureBar(); renderSide(); drawAllEdits();
+    layoutBar(true); renderSide(); drawAllEdits();
   };
   setTheme(theme());
   $$("#home [data-theme]").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.theme)));
