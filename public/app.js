@@ -231,7 +231,7 @@ async function detectFont() {
 async function applyFont(refit = true) {
   const key = doc.font && FONTS[doc.font.key] ? doc.font.key : FONT_DEFAULT;
   curFont = FONTS[key];
-  $("#pages").style.setProperty("--ans-font", `"TP-sup", "TP-${key}", "PaperSans", sans-serif`);
+  $("#pages").style.setProperty("--ans-font", `"TP-sup", "TP-math", "TP-${key}", "PaperSans", sans-serif`);
   await Promise.all([document.fonts.load(`12px "TP-${key}"`), document.fonts.load("12px PaperMono")]).catch(() => {});
   if (refit && views.length) { doc.pages.forEach((P, p) => { P.regions.forEach(r => { delete doc.fit[r.id]; }); layoutPage(p); P.regions.forEach(r => { if (doc.text[r.id]) queueFit(p, r); }); }); }
   fontMenu();
@@ -859,7 +859,9 @@ function looksLikeCode(v) {
   const lines = v.split("\n").filter(l => l.trim());
   const strong = /^\s*(def |function |procedure |for \w+ ?(=|in )|while .*[<>=!]|if .*(==|!=|<=|>=|[<>]|\bthen\b)|else:|elif |endif|endwhile|next \w|print\(|return\b|var |let |const |public |private |int \w+ ?=|string \w+ ?=|SELECT\b.+\bFROM\b|INSERT INTO|UPDATE \w+ SET|DELETE FROM|CREATE TABLE|<\/?[a-z]+[ >])/;
   if (lines.some(l => strong.test(l))) return true;
-  const codeish = /([{};]\s*$|^\s{2,}\S|\w+\[\w*\]|\w+\([^)]*\)\s*$|^\s*\w+\s*(=|\+=|-=|\+\+)\s*\S|==|!=|<=|>=|\/\/)/;
+  // maths working (V = √10 × 2, E = 5.5×10⁻⁴, a {sqrt being typed) isn't code
+  if (/[⁡⁣√∛∜×÷⁄π°⁰¹²³⁴⁵⁶⁷⁸⁹⁻₀₁₂₃₄₅₆₇₈₉]/.test(v) || lines.some(l => /\{[a-z0-9]*$/i.test(l))) return false;
+  const codeish =/([{};]\s*$|^\s{2,}\S|\w+\[\w*\]|\w+\([^)]*\)\s*$|^\s*\w+\s*(=|\+=|-=|\+\+)\s*\S|==|!=|<=|>=|\/\/)/;
   return lines.length >= 2 && lines.filter(l => codeish.test(l)).length >= 2;
 }
 function orderedRegions(withChoices) { const out = []; doc.pages.forEach((P, p) => [...P.regions].filter(r => withChoices || r.kind !== "choice").sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0).forEach(r => out.push([p, r]))); return out; }
@@ -2363,8 +2365,8 @@ async function exportPDF(marked, opts) {
     const okS = new Set(sans.getCharacterSet()), okM = new Set(mono.getCharacterSet());
     // characters the answer font hasn't got (², ₂, θ, ≥ … in a handwriting font) are drawn in a fuller font instead of "?"
     const fbFont = await out.embedFont(await fontFile("DejaVuSans.ttf"), { subset: true }), okF = new Set(fbFont.getCharacterSet());
-    const clean = (t, set) => [...t].map(ch => ch === "\n" || set.has(ch.codePointAt(0)) || okF.has(ch.codePointAt(0)) ? ch : (ch === "\t" ? "    " : "?")).join("");
-    const runsOf = (t, ok) => { const rs = []; for (const ch of t) { const k = ok.has(ch.codePointAt(0)) ? 0 : 1; if (rs.length && rs[rs.length - 1][1] === k) rs[rs.length - 1][0] += ch; else rs.push([ch, k]); } return rs; };
+    const clean = (t, set) => [...t].map(ch => ch === "\n" || ch === "\u2061" || ch === "\u2063" || set.has(ch.codePointAt(0)) || okF.has(ch.codePointAt(0)) ? ch : (ch === "\t" ? "    " : "?")).join("");
+    const runsOf = (t, ok) => { const rs = []; for (const ch of t) { if (ch === "\u2061" || ch === "\u2063") continue; const k = ok.has(ch.codePointAt(0)) ? 0 : 1; if (rs.length && rs[rs.length - 1][1] === k) rs[rs.length - 1][0] += ch; else rs.push([ch, k]); } return rs; };
     const mixFont = (f, ok) => ({ _f: f, _ok: ok, widthOfTextAtSize: (t, sz) => runsOf(t, ok).reduce((w, [x, k]) => w + (k ? fbFont : f).widthOfTextAtSize(x, sz), 0) });
     const drawMixed = (pg, t, o) => { let x = o.x; for (const [x2, k] of runsOf(t, o.font._ok)) { const f = k ? fbFont : o.font._f; pg.drawText(x2, { ...o, x, font: f }); x += f.widthOfTextAtSize(x2, o.size); } };
     const hex = c => { const n = parseInt(c.slice(1), 16); return rgb((n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255); };
@@ -2428,6 +2430,7 @@ async function exportPDF(marked, opts) {
           const w = font.widthOfTextAtSize(ln, fs * fontScale(r));
           const x = r.kind === "cell" ? (r.x0 + r.x1) / 2 - w / 2 : r.x0 + pad + (i === 0 ? indentOf(r) : 0);
           drawMixed(page, ln, { x: tx(x), y: ty(top + i * L + baseInLine(fs, L)), size: fs * fontScale(r), font, color: ansCol });
+          if (window.Maths && ln.includes("\u2061")) Maths.pdfBars(page, ln, { x: tx(x), y: ty(top + i * L + baseInLine(fs, L)), size: fs * fontScale(r) }, t => font.widthOfTextAtSize(t, fs * fontScale(r)), ansCol);
           if (ansStyle().bold) drawMixed(page, ln, { x: tx(x) + fs * 0.035, y: ty(top + i * L + baseInLine(fs, L)), size: fs * fontScale(r), font, color: ansCol });   // a second pass a hair to the right: bold
         });
       }

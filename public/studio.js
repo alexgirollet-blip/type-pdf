@@ -49,18 +49,8 @@ window.Studio = (() => {
   let pinned = LS.get("barPin") === "1", slim = false, hoverOpen = false, lastY = 0, run = 0;
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   let morphUntil = 0, morphAnim = null;
-  // the bar changes shape: its outline glides from the old size to the new one while the contents fade through
-  function morph(change) {
-    if (calm() || !bar.animate || !bar.offsetParent) { change(); layoutBar(); return; }
-    const a = bar.getBoundingClientRect();
-    if (morphAnim) morphAnim.cancel();
-    change(); layoutBar();
-    const b = bar.getBoundingClientRect();
-    bar.classList.remove("morph"); void bar.offsetWidth; bar.classList.add("morph");
-    morphUntil = performance.now() + 460;
-    morphAnim = bar.animate([{ width: a.width + "px", height: a.height + "px" }, { width: b.width + "px", height: b.height + "px" }], { duration: 420, easing: "cubic-bezier(.22,1,.36,1)" });
-    morphAnim.onfinish = morphAnim.oncancel = () => { morphAnim = null; bar.classList.remove("morph"); placeInd(); };
-  }
+  // stepping back is only a fade now: nothing in the bar moves or changes size
+  function morph(change) { change(); morphUntil = performance.now() + 300; }
   function setSlim(on) {
     if (on && (pinned || !fine.matches || !editorOn() || openPopEl || (bar.contains(document.activeElement) && document.activeElement.matches(":focus-visible")))) on = false;
     if (on === slim) return;
@@ -69,7 +59,7 @@ window.Studio = (() => {
   function expandBar() { hoverOpen = false; setSlim(false); }
   // one row when everything fits, otherwise two deliberate rows (and the page leaves room for the full bar either way)
   function layoutBar(force) {
-    if (!slim) {
+    {
       bar.classList.remove("two");
       const avail = editor.clientWidth - parseFloat(getComputedStyle(editor).getPropertyValue("--side-w") || 0) - 24;
       bar.style.maxWidth = "none"; const natural = bar.offsetWidth; bar.style.maxWidth = "";     // its width with everything on one row
@@ -81,7 +71,7 @@ window.Studio = (() => {
     }
     placeInd(true);
   }
-  addEventListener("resize", () => { if (editorOn() && !slim) layoutBar(true); });
+  addEventListener("resize", () => { if (editorOn()) layoutBar(true); });
   // the gradient pill behind the tool you're using, gliding from one tool to the next
   const toolStrip = $(".bar .tools"), ind = document.createElement("i"); ind.className = "ind"; toolStrip.prepend(ind); toolStrip.classList.add("has-ind");
   let indRaf = 0;
@@ -456,6 +446,7 @@ window.Studio = (() => {
     const add = (sec, label, ic, keys, run, words = "") => C.push({ sec, label, ic, keys, run, words });
     for (const [t, l, ic, k] of tools) add("Tools", l, ic, k, () => { toolAuto = false; setTool(t); toolFlash(l.split(" ")[0]); }, t);
     add("Tools", "Protractor and ruler", "prot", "R", () => $("#protBtn").click(), "ruler measure angle");
+    for (const f of extraCmds) try { f(add); } catch (e) {}
     for (const f of favs()) add("Tools", `Saved ${f.t === "hl" ? "highlighter" : "pen"} · ${f.w}`, f.t === "hl" ? "hl" : "pen", "", () => useFav(f), "favourite preset " + f.c);
     add("Paper", "Go to a question or page…", "goto", "G", () => openJump(), "jump");
     add("Paper", "Next empty answer", "down", "N", () => nextEmpty(), "unanswered");
@@ -481,7 +472,7 @@ window.Studio = (() => {
     add("View", "Two pages side by side", "book", "", () => $("#bookBtn").click(), "book spread");
     add("View", "Zoom in", "plus", "⌘+", () => setZoom(zoom * 1.2)); add("View", "Zoom out", "minus", "⌘−", () => setZoom(zoom / 1.2)); add("View", "Fit width", "export", "⌘0", () => setZoom(fitWidthZoom()), "zoom 100");
     add("View", "Light theme", "sun", "", () => setTheme("light")); add("View", "Dark theme", "sun", "", () => setTheme("dark"), "night"); add("View", "Theme follows the system", "sun", "", () => setTheme("auto"), "auto");
-    add("View", pinned ? "Let the toolbar shrink while I work" : "Keep the toolbar full size", "pin", "", () => setPinned(!pinned), "collapse");
+    add("View", pinned ? "Let the toolbar fade while I work" : "Keep the toolbar fully visible", "pin", "", () => setPinned(!pinned), "collapse");
     add("General", "Undo", "undo", "⌘Z", () => { if (!undoS.length && pageUndo) undoPages(); else undo(); });
     add("General", "Redo", "redo", "⇧⌘Z", () => redo());
     add("General", "All papers (home)", "home", "", () => showHome(), "back library");
@@ -1034,7 +1025,7 @@ window.Studio = (() => {
   window.showHome = async function (force) { closePops(); closeEditor(); if ($("#palDlg").open) $("#palDlg").close(); pageUndo = null; wordCache.clear(); await _showHome(force); };
   const _openDoc = openDoc;
   window.openDoc = async function (d, fresh) {
-    pageUndo = null; wordCache.clear(); slim = false; bar.classList.remove("slim", "morph"); lastY = 0;
+    pageUndo = null; wordCache.clear(); slim = false; bar.classList.remove("slim"); lastY = 0;
     await _openDoc(d, fresh);
     editor.classList.toggle("side-open", sideOn); $("#side").hidden = !sideOn; $("#sideBtn").classList.toggle("on", sideOn);
     if (sideOn) setZoom(fitWidthZoom());
@@ -1045,5 +1036,6 @@ window.Studio = (() => {
   $$("#home [data-theme]").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.theme)));
   setPinned(pinned);
 
-  return { hl, drawImage, exportImage, exportEdits, rasterEdits, drawEdits, drawAllEdits, pointerDown, toolChanged, undoEdit, pagesChanged, setTheme, openPalette, addPage, deletePage, movePage, setSide, get slim() { return slim; }, setSlim };
+  const extraCmds = [];
+  return { addCommands: f => extraCmds.push(f), hl, drawImage, exportImage, exportEdits, rasterEdits, drawEdits, drawAllEdits, pointerDown, toolChanged, undoEdit, pagesChanged, setTheme, openPalette, addPage, deletePage, movePage, setSide, get slim() { return slim; }, setSlim };
 })();
