@@ -51,7 +51,19 @@ window.Studio = (() => {
   let morphUntil = 0, morphAnim = null;
   // stepping back is only a fade now: nothing in the bar moves or changes size
   function morph(change) { change(); morphUntil = performance.now() + 300; }
+  // two looks: "compact" (a slim row across the top that stays put) and "float" (the floating glass bar that fades back)
+  let barStyle = LS.get("barStyle") || "compact";
+  function applyBarStyle() { bar.classList.toggle("compact", barStyle === "compact"); editor.classList.toggle("bar-compact", barStyle === "compact"); }
+  function setBarStyle(st) {
+    barStyle = st === "float" ? "float" : "compact"; LS.set("barStyle", barStyle);
+    if (barStyle === "compact" && slim) { slim = false; bar.classList.toggle("slim", false); }
+    applyBarStyle();
+    $$("#morePop [data-bar]").forEach(b => b.classList.toggle("on", b.dataset.bar === barStyle));
+    $("#pinBtn").hidden = barStyle === "compact";
+    if (editorOn()) { layoutBar(true); const keep = currentPage(); requestAnimationFrame(() => { const v = views[keep]; if (v) $("#pages").scrollTop = v.el.offsetTop - parseFloat(getComputedStyle(editor).getPropertyValue("--bar-space")) + 4; }); }
+  }
   function setSlim(on) {
+    if (on && barStyle === "compact") on = false;
     if (on && (pinned || !fine.matches || !editorOn() || openPopEl || (bar.contains(document.activeElement) && document.activeElement.matches(":focus-visible")))) on = false;
     if (on === slim) return;
     morph(() => { slim = on; bar.classList.toggle("slim", on); });
@@ -60,7 +72,12 @@ window.Studio = (() => {
   // one row when everything fits, otherwise two deliberate rows (and the page leaves room for the full bar either way)
   function layoutBar(force) {
     {
-      bar.classList.remove("two");
+      bar.classList.toggle("two", false);
+      if (barStyle === "compact") {
+        const want = Math.round(bar.offsetHeight + 14), cur = parseFloat(editor.style.getPropertyValue("--bar-space")) || 0;
+        if (force || Math.abs(want - cur) > 3) editor.style.setProperty("--bar-space", want + "px");
+        placeInd(true); return;
+      }
       const avail = editor.clientWidth - parseFloat(getComputedStyle(editor).getPropertyValue("--side-w") || 0) - 24;
       bar.style.maxWidth = "none"; const natural = bar.offsetWidth; bar.style.maxWidth = "";     // its width with everything on one row
       if (natural > avail) bar.classList.add("two");
@@ -112,10 +129,13 @@ window.Studio = (() => {
   $("#moreBtn").onclick = e => { togglePop($("#morePop"), e.currentTarget); syncMenu(); };
   function syncMenu() {
     $("#hintBtn").setAttribute("aria-checked", $("#pages").classList.contains("hints"));
-    $$("#morePop .themeseg button").forEach(b => b.classList.toggle("on", b.dataset.theme === theme()));
+    $$("#morePop .themeseg button[data-theme]").forEach(b => b.classList.toggle("on", b.dataset.theme === theme()));
+    $$("#morePop [data-bar]").forEach(b => b.classList.toggle("on", b.dataset.bar === barStyle));
+    $("#pinBtn").hidden = barStyle === "compact";
     $("#pinBtn").classList.toggle("on", pinned);
   }
-  $$("#morePop .themeseg button").forEach(b => b.onclick = () => { setTheme(b.dataset.theme); syncMenu(); });
+  $$("#morePop .themeseg button[data-theme]").forEach(b => b.onclick = () => { setTheme(b.dataset.theme); syncMenu(); });
+  $$("#morePop [data-bar]").forEach(b => b.onclick = () => setBarStyle(b.dataset.bar));
   $("#pinBtn").onclick = () => setPinned(!pinned);
   $("#paletteBtn").onclick = () => { closePops(); openPalette(); };
   // these open their own panels; the menu steps aside first
@@ -440,7 +460,7 @@ window.Studio = (() => {
 
   // ================= command palette =================
   const tools = [["text", "Text tool", "text", "T"], ["pen", "Pen", "pen", "P"], ["smart", "Smart tool (type and draw)", "smart", "M"], ["hl", "Highlighter", "hl", "H"], ["eraser", "Eraser", "eraser", "E"],
-    ["select", "Select and move drawings", "select", "S"], ["edit", "Edit printed text", "edtxt", "W"], ["snip", "Snip part of a page as a picture", "snip", "X"], ["compass", "Compass", "compass", "O"], ["boxes", "Boxes: edit answer spaces", "boxes", "B"]];
+    ["select", "Select and move drawings", "select", "S"], ["edit", "Edit printed text", "edtxt", "W"], ["snip", "Snip part of a page as a picture", "snip", "X"], ["tick", "Tick (green, in your answer font's style)", "tick", "K"], ["compass", "Compass", "compass", "O"], ["boxes", "Boxes: edit answer spaces", "boxes", "B"]];
   function commands() {
     const cp = currentPage(), C = [];
     const add = (sec, label, ic, keys, run, words = "") => C.push({ sec, label, ic, keys, run, words });
@@ -472,6 +492,7 @@ window.Studio = (() => {
     add("View", "Two pages side by side", "book", "", () => $("#bookBtn").click(), "book spread");
     add("View", "Zoom in", "plus", "⌘+", () => setZoom(zoom * 1.2)); add("View", "Zoom out", "minus", "⌘−", () => setZoom(zoom / 1.2)); add("View", "Fit width", "export", "⌘0", () => setZoom(fitWidthZoom()), "zoom 100");
     add("View", "Light theme", "sun", "", () => setTheme("light")); add("View", "Dark theme", "sun", "", () => setTheme("dark"), "night"); add("View", "Theme follows the system", "sun", "", () => setTheme("auto"), "auto");
+    add("View", barStyle === "compact" ? "Floating toolbar (fades while you work)" : "Compact toolbar (slim, across the top)", "side", "", () => setBarStyle(barStyle === "compact" ? "float" : "compact"), "toolbar style notion slim");
     add("View", pinned ? "Let the toolbar fade while I work" : "Keep the toolbar fully visible", "pin", "", () => setPinned(!pinned), "collapse");
     add("General", "Undo", "undo", "⌘Z", () => { if (!undoS.length && pageUndo) undoPages(); else undo(); });
     add("General", "Redo", "redo", "⇧⌘Z", () => redo());
@@ -853,7 +874,34 @@ window.Studio = (() => {
   }
 
   // ================= tools that live here =================
+  // ---------- ticks: a green tick where you tap, drawn like the answer font would write it ----------
+  // handwriting: a teacher's quick tick (a little hook in, a curved flick up that overshoots); serif fonts: an
+  // elegant curved tick; everything else: a clean geometric one. It's an ordinary pen stroke, so it can be
+  // erased, selected, moved, synced and exported like any writing.
+  const TICK_GREEN = "#14873a";
+  function tickShape(key) {
+    const q = (a, c, b, n) => { const out = []; for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]); } return out; };
+    if (key === "hand") {
+      const r = () => (Math.random() - 0.5) * 0.05;       // no two ticks quite the same
+      return { pts: [[-0.5, -0.47 + r()], ...q([-0.44, -0.41], [-0.2, -0.16 + r()], [0.02, 0.02], 7), ...q([0.02, 0.02], [0.22 + r(), -0.5], [0.8 + r(), -1.05 + r()], 10).slice(1)], w: 2.0, h: 17 };
+    }
+    if (key === "times" || key === "cambria") return { pts: [...q([-0.36, -0.36], [-0.2, -0.17], [0, 0], 6), ...q([0, 0], [0.24, -0.52], [0.64, -0.94], 9).slice(1)], w: 1.55, h: 15 };
+    return { pts: [[-0.36, -0.36], [0, 0], [0.62, -0.88]], w: 1.8, h: 14, sharp: true };
+  }
+  function placeTick(p, x, y) {
+    if (!canEdit()) return;
+    const key = (doc.font && doc.font.key) || "clear", T = tickShape(key), H = T.h;
+    const s = { id: rid8(), t: "pen", c: TICK_GREEN, w: T.w, pts: T.pts.map(([a, b]) => toAnchor(p, x + a * H, y + b * H)) };
+    if (T.sharp) s.sh = 1;
+    (doc.strokes[p] ||= []).push(s); pushUndo({ t: "add", p, s }); emit(`s:${p}:${s.id}`); scheduleSave(); _drawInk(p); sideDirty(p);
+  }
   function pointerDown(p, e, t) {
+    if (t === "tick") {
+      e.preventDefault(); const v = views[p], r = v.ink.getBoundingClientRect();
+      placeTick(p, (e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom);
+      if (doc && !doc._tickTip) { doc._tickTip = 1; toast("Tap anywhere to tick it. Ticks are ordinary ink: Undo, the eraser or Select remove them.", 3600); }
+      return;
+    }
     if (e.pointerType === "touch" && t === "edit") { /* a finger: tap a word */ }
     if (t === "snip") { rubber(p, e, "rubber snipbox", R => { if (R.tap) { toast("Drag a box over the part you want to snip."); return; } snip(p, R); }); return; }
     if (t === "edit") { if (editing) { closeEditor(); return; } rubber(p, e, "rubber editbox", R => startEdit(p, R, R.tap)); }
@@ -1001,7 +1049,7 @@ window.Studio = (() => {
   }, true);
 
   // ================= keyboard =================
-  const TOOL_KEYS = { t: "text", p: "pen", m: "smart", h: "hl", e: "eraser", s: "select", w: "edit", x: "snip", o: "compass", b: "boxes" };
+  const TOOL_KEYS = { k: "tick", t: "text", p: "pen", m: "smart", h: "hl", e: "eraser", s: "select", w: "edit", x: "snip", o: "compass", b: "boxes" };
   document.addEventListener("keydown", e => {
     if (!editorOn()) return;
     const a = document.activeElement, typing = a && (/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName) || a.isContentEditable), mod = e.metaKey || e.ctrlKey;
@@ -1030,11 +1078,13 @@ window.Studio = (() => {
     editor.classList.toggle("side-open", sideOn); $("#side").hidden = !sideOn; $("#sideBtn").classList.toggle("on", sideOn);
     if (sideOn) setZoom(fitWidthZoom());
     $("#penMoreBtn").style.setProperty("--c", colour);
+    applyBarStyle();
     layoutBar(true); renderSide(); drawAllEdits();
   };
   setTheme(theme());
   $$("#home [data-theme]").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.theme)));
   setPinned(pinned);
+  applyBarStyle();
 
   const extraCmds = [];
   return { addCommands: f => extraCmds.push(f), hl, drawImage, exportImage, exportEdits, rasterEdits, drawEdits, drawAllEdits, pointerDown, toolChanged, undoEdit, pagesChanged, setTheme, openPalette, addPage, deletePage, movePage, setSide, get slim() { return slim; }, setSlim };

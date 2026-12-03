@@ -120,6 +120,19 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   ok(await pg.evaluate(() => { const r = doc.pages[1].regions.find(r => r.kind === "lines"); return !r.code; }), "maths working never flips the box into code mode");
   await pg.keyboard.press("Escape");
 
+  console.log("Tick tool");
+  await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(300);
+  await pg.keyboard.press("k");
+  const tk = await pg.evaluate(() => { const r = views[0].el.getBoundingClientRect(); return { x: r.left + 150 * zoom, y: r.top + 330 * zoom }; });
+  const shape = async key => { await pg.evaluate(k => { doc.font = { key: k, auto: false }; }, key); await pg.mouse.click(tk.x, tk.y); return pg.evaluate(() => { const s = doc.strokes[0][doc.strokes[0].length - 1]; return { c: s.c, n: s.pts.length, sh: !!s.sh }; }); };
+  const th = await shape("hand"), ta2 = await shape("arial");
+  ok(th.c === "#14873a" && th.n > 10 && !th.sh, "a handwriting tick is a curved, teacher-style flick", th);
+  ok(ta2.c === "#14873a" && ta2.n === 3 && ta2.sh, "a clean font gets a crisp geometric tick", ta2);
+  await pg.keyboard.press("Control+z"); await pg.keyboard.press("Control+z");
+  ok(await pg.evaluate(() => !(doc.strokes[0] || []).some(s => s.c === "#14873a")), "ticks undo like any ink");
+  await pg.evaluate(() => { doc.font = { key: "clear", auto: false }; });
+  await pg.keyboard.press("t");
+
   console.log("Text tool: double-click and drag to search an area");
   await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(300);
   const before = await pg.evaluate(() => doc.pages[0].regions.length);
@@ -151,6 +164,9 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   await pg.keyboard.type("squared"); await pg.keyboard.press("Enter");
   await pg.waitForFunction(n1 => doc.pages.length === n1 + 1, await n(), { timeout: 20000 }).then(() => ok(true, "running a command (add a squared page) works")).catch(() => ok(false, "running a command (add a squared page) works"));
   await pg.waitForTimeout(800);
+  ok(await pg.evaluate(() => $("#bar").classList.contains("compact") && $("#bar").offsetHeight < 50), "the compact toolbar is one slim row");
+  await pg.click("#moreBtn"); await pg.click('#morePop [data-bar="float"]'); await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
+  ok(await pg.evaluate(() => !$("#bar").classList.contains("compact")), "⋯ → Floating switches to the floating bar");
   await pg.mouse.move(700, 600);
   await pg.evaluate(() => { window.__barH = $("#bar").offsetHeight; $("#pages").scrollTop = 300; }); await pg.waitForTimeout(80); await pg.evaluate(() => { $("#pages").scrollTop = 900; }); await pg.waitForTimeout(400);
   ok(await pg.evaluate(() => { const b = $("#bar"); return b.classList.contains("slim") && b.offsetHeight === window.__barH; }), "the toolbar steps back (fades) as you scroll down, without changing size", await pg.evaluate(() => [$("#bar").className, $("#bar").offsetHeight, window.__barH, document.activeElement.id || document.activeElement.className]));

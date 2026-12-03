@@ -160,14 +160,15 @@
     <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5.5" y="4.5" width="13" height="16" rx="2.5"/><path d="M9 4.5V3.5h6v1"/><path d="M9 11h6M9 14.5h4"/></symbol>
     <symbol id="i-boxes" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="13" height="10" rx="1.5" stroke-dasharray="2.4 2.2"/><path d="M18.5 14v7M15 17.5h7"/></symbol>
     <symbol id="i-prot" viewBox="0 0 24 24"><path d="M3 17h18"/><path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17 16.5 10.5"/><path d="M6.5 13.5l1 .8M12 8v1.4M17.5 13.5l-1 .8"/></symbol>
-    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 8 4.5 12.5 9 17"/><path d="M4.5 12.5H14a5.5 5.5 0 0 1 0 11" transform="translate(0 -4.5)"/></symbol>
-    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 8l4.5 4.5L15 17"/><path d="M19.5 12.5H10a5.5 5.5 0 0 0 0 11" transform="translate(0 -4.5)"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+    <symbol id="i-tick" viewBox="0 0 24 24"><path d="M4.5 12.5c1.6 1 3 2.6 4.4 5 2.6-5.3 6.2-9.5 10.6-12.5"/></symbol>
     <symbol id="i-addpage" viewBox="0 0 24 24"><path d="M13.5 3.5H7A2.5 2.5 0 0 0 4.5 6v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9.5z"/><path d="M13.5 3.5v6h6"/><path d="M12 12.5v5M9.5 15h5"/></symbol>
     <symbol id="i-goto" viewBox="0 0 24 24"><path d="M5 4.5v15"/><path d="M5 5h10.5l-2 3.5 2 3.5H5"/></symbol>
     <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></symbol>
     <symbol id="i-ask" viewBox="0 0 24 24"><path d="M10 3.5l1.6 4.4L16 9.5l-4.4 1.6L10 15.5l-1.6-4.4L4 9.5l4.4-1.6z"/><path d="M17.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
     <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.5 1.5"/><path d="M9.5 3h5M12 3v3.5"/></symbol>
-    <symbol id="i-marks" viewBox="0 0 24 24"><path d="M4 12.5 9 17.5 20 6.5"/></symbol>
+    <symbol id="i-marks" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2.5"/><path d="M8.5 9.5l1.6 1.6 3.2-3.4"/><path d="M8.5 15h7"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></symbol>
     <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><path d="M16 6.2a3 3 0 0 1 0 5.6M17.5 14.6c1.6.6 2.6 2.1 3 4.4"/></symbol>
@@ -210,6 +211,7 @@
         <button class="tool" data-tool="select" title="Select: draw a box round drawings, then drag them anywhere, even to another page (S)"><svg><use href="#i-select"/></svg><span class="lbl">Select</span></button>
         <button class="tool" data-tool="edit" title="Edit printed text: select words on the paper and retype them, in the paper's own font (W)"><svg><use href="#i-edtxt"/></svg><span class="lbl">Edit text</span></button>
         <button class="tool" data-tool="snip" title="Snip: drag a box over part of a page to copy it as a picture, then paste it anywhere (X)"><svg><use href="#i-snip"/></svg><span class="lbl">Snip</span></button>
+        <button class="tool" data-tool="tick" title="Tick: tap the page to put a green tick there, drawn in the style of your answer font (K)"><svg class="tickico"><use href="#i-tick"/></svg><span class="lbl">Tick</span></button>
         <button class="tool" data-tool="compass" title="Compass: press where the point goes, drag out the radius (shown in mm), let go to draw the circle"><svg><use href="#i-compass"/></svg><span class="lbl">Compass</span></button>
         <button class="tool" data-tool="boxes" title="Boxes: add, move, resize or delete answer spaces (B)"><svg><use href="#i-boxes"/></svg><span class="lbl">Boxes</span></button>
         <button id="protBtn" class="tool-ish" title="Protractor with a ruler base, true to the paper's size: drag to move, twist to turn, ↔ to make it longer; draw along an edge" aria-label="Protractor"><svg><use href="#i-prot"/></svg></button>
@@ -266,6 +268,11 @@
       </div>
     </div>
     <div class="mgrp">
+      <b class="mhead">Toolbar</b>
+      <div class="seg themeseg barseg" role="radiogroup" aria-label="Toolbar style">
+        <button type="button" data-bar="compact" role="radio" title="A slim bar across the top that stays put">Compact</button><button type="button" data-bar="float" role="radio" title="A floating glass bar that fades back while you work">Floating</button>
+      </div>
+      <b class="mhead">Theme</b>
       <div class="seg themeseg" role="radiogroup" aria-label="Theme">
         <button type="button" data-theme="auto" role="radio">Auto</button><button type="button" data-theme="light" role="radio">Light</button><button type="button" data-theme="dark" role="radio">Dark</button>
       </div>
