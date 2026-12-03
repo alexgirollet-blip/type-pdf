@@ -13,6 +13,7 @@
 // ---- the text of each page, read once per export: font sizes (for super/subscripts) and AQA's answer labels ----
 let aiCache = null;   // { id, pages: [{ items, tags, cover }] }
 async function aiPrep() {
+  if (window.Studio && Studio.pagesReady) await Studio.pagesReady();
   if (!doc || !pdf) return;
   if (aiCache && aiCache.id === doc.id && aiCache.pages.length === doc.pages.length) return;
   const pages = [];

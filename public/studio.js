@@ -24,7 +24,7 @@ window.Studio = (() => {
 
   // ================= popovers =================
   let openPopEl = null;
-  function closePops(except) { for (const id of ["morePop", "penPop", "tplPop"]) { const el = $("#" + id); if (el !== except) el.hidden = true; } $$(".menu.smenu").forEach(m => m !== except && m.remove()); if (!except) openPopEl = null; }
+  function closePops(except) { for (const id of ["morePop", "penPop", "tplPop", "shapePop", "erasePop"]) { const el = $("#" + id); if (el !== except) el.hidden = true; } $$(".menu.smenu").forEach(m => m !== except && m.remove()); if (!except) openPopEl = null; }
   function placePop(pop, anchor, align = "right") {
     pop.hidden = false;
     const r = anchor.getBoundingClientRect(), W = pop.offsetWidth, H = pop.offsetHeight;
@@ -39,7 +39,7 @@ window.Studio = (() => {
   }
   document.addEventListener("pointerdown", e => {
     if (!openPopEl && !$(".menu.smenu")) return;
-    if (e.target.closest("#morePop,#penPop,#tplPop,.menu.smenu,#moreBtn,#penMoreBtn,#addPageBtn,.addgap,.addbtw,.tmore")) return;
+    if (e.target.closest("#morePop,#penPop,#tplPop,#shapePop,.menu.smenu,#moreBtn,#penMoreBtn,#addPageBtn,.addgap,.addbtw,.tmore,.tool[data-tool=shape],#erasePop,.tool[data-tool=eraser]")) return;
     closePops();
   }, true);
 
@@ -193,129 +193,157 @@ window.Studio = (() => {
   function forgetFav(i) { const f = favs(); f.splice(i, 1); LS.set("penFavs", JSON.stringify(f)); renderFavs(); toast("Saved pen removed."); }
 
   // ================= pages: add, duplicate, delete, move =================
+  // A change shows at once: the new set of pages is laid out straight away (a new ruled page is drawn on screen,
+  // copied and moved pages keep their picture), while the PDF is rebuilt in a background worker, the new page's
+  // answer lines are found, and it's saved and synced. Nothing waits behind a loading screen.
   const TPL_NAME = { blank: "Blank", lined: "Lined", squared: "Squared", dotted: "Dotted", graph: "Graph" };
-  function drawTemplate(page, tpl, w, h) {
-    const { rgb } = PDFLib, mm = 72 / 25.4;
-    if (tpl === "lined") {
-      const top = 26 * mm, sp = 8 * mm, x0 = 14 * mm, x1 = w - 14 * mm;
-      for (let y = top; y < h - 16 * mm; y += sp) page.drawLine({ start: { x: x0, y: h - y }, end: { x: x1, y: h - y }, thickness: 0.6, color: rgb(0.68, 0.74, 0.87) });
-      page.drawLine({ start: { x: 26 * mm, y: h - 8 * mm }, end: { x: 26 * mm, y: 8 * mm }, thickness: 0.6, color: rgb(0.95, 0.62, 0.68) });
-    } else if (tpl === "squared" || tpl === "graph") {
-      const m = 12 * mm, X0 = m, X1 = w - m, Y0 = m, Y1 = h - m;
-      const step = tpl === "graph" ? mm : 5 * mm;
-      const nx = Math.floor((X1 - X0) / step), ny = Math.floor((Y1 - Y0) / step), x1 = X0 + nx * step, y1 = Y0 + ny * step;
-      const col = (i) => tpl === "graph" ? (i % 10 === 0 ? [0.9, 0.52, 0.42, 0.7] : i % 5 === 0 ? [0.95, 0.7, 0.62, 0.45] : [0.98, 0.86, 0.82, 0.25]) : [0.8, 0.84, 0.93, 0.4];
-      for (let i = 0; i <= nx; i++) { const c = col(i); page.drawLine({ start: { x: X0 + i * step, y: h - Y0 }, end: { x: X0 + i * step, y: h - y1 }, thickness: c[3], color: rgb(c[0], c[1], c[2]) }); }
-      for (let i = 0; i <= ny; i++) { const c = col(i); page.drawLine({ start: { x: X0, y: h - (Y0 + i * step) }, end: { x: x1, y: h - (Y0 + i * step) }, thickness: c[3], color: rgb(c[0], c[1], c[2]) }); }
-    } else if (tpl === "dotted") {
-      const step = 5 * mm, m = 12 * mm;
-      for (let y = m; y <= h - m; y += step) for (let x = m; x <= w - m; x += step) page.drawCircle({ x, y: h - y, size: 0.55, color: rgb(0.58, 0.63, 0.76) });
-    }
-  }
   const pageHasWork = p => (doc.strokes[p] || []).length > 0 || (doc.pages[p] && doc.pages[p].regions.some(r => (doc.text[r.id] || "").trim())) || Object.values(doc.edits || {}).some(e => e.p === p);
   const canChangePages = () => { if (!canEdit() || doc.shared) { toast("Only the paper's owner can change its pages."); return false; } return true; };
   let pageUndo = null;           // one step back after a page change: ⌘Z
+  let pageJob = Promise.resolve(), pending = null;   // pending: the new pages are showing but their PDF isn't ready yet
+  // which page of the PDF that's loaded draws page p (0: a new ruled page, drawn on screen until its PDF is ready)
+  window.pageSource = p => pending ? pending.map[p] : p + 1;
+  function paintTemplate(ctx, p, k) { const P = doc.pages[p]; TPL.toCanvas(ctx, P.tplKind || "blank", P.w, P.h, k); }
+  const pagesReady = () => pageJob;
 
   function snapshot() {
     return { bytes: doc.bytes, pdf: doc.pdf, pages: doc.pages.map(P => P && { ...P, regions: P.regions.map(cleanRegion) }), strokes: JSON.parse(JSON.stringify(doc.strokes, (k, v) => k === "_live" ? undefined : v)),
       text: { ...doc.text }, fit: { ...doc.fit }, flags: { ...(doc.flags || {}) }, edits: JSON.parse(JSON.stringify(doc.edits || {})), smx: doc.smx ? JSON.parse(JSON.stringify(doc.smx)) : null };
   }
+  // the new PDF, made in a worker (or here, if workers aren't available)
+  let worker = null, workerBroken = false, wseq = 0; const waits = new Map();
+  function buildBytes(bytes, plan) {
+    const copy = bytes.slice(0);
+    if (!workerBroken && window.Worker) {
+      try {
+        if (!worker) {
+          worker = new Worker("pagesworker.js");
+          worker.onmessage = ({ data }) => { const w = waits.get(data.id); if (!w) return; waits.delete(data.id); data.error ? w.rej(new Error(data.error)) : w.res(data.bytes); };
+          worker.onerror = () => { workerBroken = true; for (const [, w] of waits) w.fallback(); waits.clear(); };
+        }
+        return new Promise((res, rej) => { const id = ++wseq; waits.set(id, { res, rej, fallback: () => buildHere(bytes, plan).then(res, rej) }); worker.postMessage({ id, bytes: copy, plan }, [copy]); });
+      } catch (e) { workerBroken = true; }
+    }
+    return buildHere(bytes, plan);
+  }
+  async function buildHere(bytes, plan) {
+    const { PDFDocument } = PDFLib;
+    const src = await PDFDocument.load(bytes.slice(0), { ignoreEncryption: true, updateMetadata: false }), out = await PDFDocument.create();
+    const keep = [...new Set(plan.filter(e => e.from != null).map(e => e.from))];
+    const copied = keep.length ? await out.copyPages(src, keep) : [], byIdx = new Map(keep.map((i, k) => [i, copied[k]])), used = new Set();
+    for (const e of plan) {
+      if (e.from != null) { let pg = byIdx.get(e.from); if (used.has(e.from)) [pg] = await out.copyPages(src, [e.from]); used.add(e.from); out.addPage(pg); }
+      else if (e.dup != null) { const [pg] = await out.copyPages(src, [e.dup]); out.addPage(pg); }
+      else { const pg = out.addPage([e.w, e.h]); TPL.toPdf(pg, e.tpl, e.w, e.h); }
+    }
+    const u8 = await out.save({ useObjectStreams: false });
+    return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+  }
+  // the paper's state rearranged to match a plan
+  function remap(plan, old) {
+    const pages = [], strokes = {}, smx = old.smx && old.smx.pages ? [] : null, gone = new Set(old.pages.map((P, i) => i)), fresh = [];
+    const text = { ...doc.text }, fit = { ...doc.fit }, flags = { ...(doc.flags || {}) }, edits = {};
+    plan.forEach((e, i) => {
+      if (e.from != null) {
+        gone.delete(e.from); pages[i] = doc.pages[e.from]; strokes[i] = doc.strokes[e.from] || [];
+        if (smx) smx[i] = old.smx.pages[e.from];
+        for (const [id, ed] of Object.entries(old.edits)) if (ed.p === e.from) edits[id] = { ...ed, p: i };
+      } else if (e.dup != null) {
+        const P = doc.pages[e.dup], ids = new Map();
+        const regions = P.regions.map(r => { const n = { ...cleanRegion(r), id: `${i}:c${rid8()}` }; ids.set(r.id, n.id); delete n.next; delete n.prev; return n; });
+        for (const r of P.regions) { if (doc.text[r.id]) text[ids.get(r.id)] = doc.text[r.id]; }
+        const gaps = {}; for (const [k, v] of Object.entries(P.gaps || {})) if (ids.has(k)) gaps[ids.get(k)] = v;
+        pages[i] = { ...P, regions, gaps, qs: (P.qs || []).map(q => ({ ...q })) };
+        strokes[i] = (doc.strokes[e.dup] || []).map(s => { const { _live, ...c } = s; const n = JSON.parse(JSON.stringify(c)); n.id = rid8(); n.pts = n.pts.map(q => q.length > 2 && ids.has(q[2]) ? [q[0], q[1], ids.get(q[2])] : q); return n; });
+        if (smx) smx[i] = old.smx.pages[e.dup];
+        for (const ed of Object.values(old.edits)) if (ed.p === e.dup) { const id = rid8(); edits[id] = { ...ed, id, p: i }; }
+      } else {
+        pages[i] = { w: e.w, h: e.h, rot: 0, regions: [], items: [], gaps: {}, hasText: false, tpl: 1, tplKind: e.tpl, qs: [] };
+        strokes[i] = []; fresh.push(i); if (smx) smx[i] = { role: "blank", type: "", sec: null };
+      }
+    });
+    for (const g of gone) for (const r of doc.pages[g].regions) { delete text[r.id]; delete fit[r.id]; delete flags[r.id]; }
+    return { pages, strokes, text, fit, flags, edits, smx, fresh };
+  }
+  // show a new set of pages: the state, the views (reusing what's already drawn, so nothing flashes white)
+  function install(st, srcOf, entering) {
+    const oldViews = views.slice();
+    doc.pages = st.pages; doc.strokes = st.strokes; doc.text = st.text; doc.fit = st.fit; doc.flags = st.flags; doc.edits = st.edits;
+    if (st.smx && doc.smx) doc.smx.pages = st.smx;
+    for (const P of doc.pages) for (const r of P.regions) { r._el = null; r._shape = null; r._lockTag = null; }
+    undoS.length = redoS.length = 0;
+    linkChoicesAcrossPages(); linkContinuations();
+    buildViews(); setZoom(zoom);
+    views.forEach((v, i) => {
+      const j = srcOf ? srcOf[i] : -1, o = j >= 0 ? oldViews[j] : null;
+      if (o && o.pg.width && o.pg.height) { v.pg.width = o.pg.width; v.pg.height = o.pg.height; v.pg.style.width = o.pg.style.width; v.pg.style.height = o.pg.style.height; v.pg.getContext("2d").drawImage(o.pg, 0, 0); }
+      if (entering && entering.includes(i)) { v.el.classList.add("pagein"); setTimeout(() => v.el.classList.remove("pagein"), 700); }
+    });
+    updateCount(); renderFlags(); if (window.Marking) Marking.refresh();
+    drawAllEdits(); renderSide();
+  }
+  // tell the account and the other devices: everything first, the new PDF last (so they have the pages when they fetch it)
+  async function syncPages(before) {
+    if (!(window.Sync && Sync.user && !doc.shared)) return;
+    const n = Math.max(before.pages.length, doc.pages.length);
+    for (let i = 0; i < n; i++) emit("page:" + i);
+    for (const [p, arr] of Object.entries(before.strokes)) for (const s of arr || []) emit(`s:${p}:${s.id}`);
+    for (const [p, arr] of Object.entries(doc.strokes)) for (const s of arr || []) emit(`s:${p}:${s.id}`);
+    for (const k of new Set([...Object.keys(before.text), ...Object.keys(doc.text)])) if (before.text[k] !== doc.text[k]) emit("text:" + k);
+    for (const k of new Set([...Object.keys(before.flags), ...Object.keys(doc.flags)])) if (!!before.flags[k] !== !!doc.flags[k]) emit("flag:" + k);
+    for (const k of new Set([...Object.keys(before.edits), ...Object.keys(doc.edits)])) emit("edit:" + k);
+    await Sync.uploadPdf(doc, true);
+    delete doc.dirty.pdf; emit("pdf");
+  }
+  const glideTo = p => requestAnimationFrame(() => { const v = views[clamp(p, 0, views.length - 1)]; if (!v) return; const host = $("#pages"), top = v.el.offsetTop - parseFloat(getComputedStyle(editor).getPropertyValue("--bar-space")) + 4; host.scrollTo({ top, behavior: Math.abs(host.scrollTop - top) < host.clientHeight * 2 && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" }); pageIndicator(); });
   // plan: one entry per page of the new paper: {from: i} keeps page i, {dup: i} copies it, {tpl, w, h} is a new page
-  async function applyPlan(plan, focusAt, msg) {
-    if (!canChangePages()) return;
+  function applyPlan(plan, focusAt, msg) {
+    if (!canChangePages()) return Promise.resolve();
+    const job = pageJob.then(() => runPlan(plan, focusAt, msg));
+    pageJob = job.catch(e => { console.error(e); pending = null; toast("Couldn't change the pages: " + (e.message || e), 6000); });
+    return pageJob;
+  }
+  async function runPlan(plan, focusAt, msg) {
     const a = document.activeElement; if (a && a.blur) a.blur();
     clearInkSel(); hideFlagFloat(); hideHandles(); closeEditor(true);
     if (boxMode) setBoxMode(false);
-    busy(true, "Updating the pages…");
-    try {
-      const before = snapshot();
-      const { PDFDocument } = PDFLib;
-      const srcPdf = await PDFDocument.load(doc.bytes.slice(0), { ignoreEncryption: true, updateMetadata: false });
-      const out = await PDFDocument.create();
-      const keep = [...new Set(plan.filter(e => e.from != null).map(e => e.from))];
-      const copied = keep.length ? await out.copyPages(srcPdf, keep) : [], byIdx = new Map(keep.map((i, k) => [i, copied[k]]));
-      const used = new Set();
-      for (const e of plan) {
-        if (e.from != null) { let pg = byIdx.get(e.from); if (used.has(e.from)) [pg] = await out.copyPages(srcPdf, [e.from]); used.add(e.from); out.addPage(pg); }
-        else if (e.dup != null) { const [pg] = await out.copyPages(srcPdf, [e.dup]); out.addPage(pg); }
-        else { const pg = out.addPage([e.w, e.h]); drawTemplate(pg, e.tpl, e.w, e.h); }
-      }
-      const u8 = await out.save({ useObjectStreams: false }), bytes = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
-      // the paper's state, rearranged to match
-      const old = before, pages = [], strokes = {}, smx = old.smx && old.smx.pages ? [] : null, gone = new Set(old.pages.map((P, i) => i));
-      const text = { ...doc.text }, fit = { ...doc.fit }, flags = { ...(doc.flags || {}) }, edits = {};
-      plan.forEach((e, i) => {
-        if (e.from != null) {
-          gone.delete(e.from); pages[i] = doc.pages[e.from]; strokes[i] = doc.strokes[e.from] || [];
-          if (smx) smx[i] = old.smx.pages[e.from];
-          for (const [id, ed] of Object.entries(old.edits)) if (ed.p === e.from) edits[id] = { ...ed, p: i };
-        } else if (e.dup != null) {
-          const P = doc.pages[e.dup], ids = new Map();
-          const regions = P.regions.map(r => { const n = { ...cleanRegion(r), id: `${i}:c${rid8()}` }; ids.set(r.id, n.id); delete n.next; delete n.prev; return n; });
-          for (const r of P.regions) { if (doc.text[r.id]) text[ids.get(r.id)] = doc.text[r.id]; }
-          const gaps = {}; for (const [k, v] of Object.entries(P.gaps || {})) if (ids.has(k)) gaps[ids.get(k)] = v;
-          pages[i] = { ...P, regions, gaps, qs: (P.qs || []).map(q => ({ ...q })) };
-          strokes[i] = (doc.strokes[e.dup] || []).map(s => { const { _live, ...c } = s; const n = JSON.parse(JSON.stringify(c)); n.id = rid8(); n.pts = n.pts.map(q => q.length > 2 && ids.has(q[2]) ? [q[0], q[1], ids.get(q[2])] : q); return n; });
-          if (smx) smx[i] = old.smx.pages[e.dup];
-          for (const ed of Object.values(old.edits)) if (ed.p === e.dup) { const id = rid8(); edits[id] = { ...ed, id, p: i }; }
-        } else { pages[i] = null; strokes[i] = []; if (smx) smx[i] = { role: "blank", type: "", sec: null }; }
-      });
-      for (const g of gone) for (const r of doc.pages[g].regions) { delete text[r.id]; delete fit[r.id]; delete flags[r.id]; }
-      pageUndo = before;
-      await commit(bytes, { pages, strokes, text, fit, flags, edits, smx }, before, plan.map((e, i) => e.tpl ? i : -1).filter(i => i >= 0));
-      busy(false);
-      requestAnimationFrame(() => { const v = views[clamp(focusAt, 0, views.length - 1)]; if (v) $("#pages").scrollTop = v.el.offsetTop - parseFloat(getComputedStyle(editor).getPropertyValue("--bar-space")) + 4; pageIndicator(); renderSide(); });
-      if (msg) toast(msg + "  ⌘/Ctrl+Z puts it back.", 3800);
-    } catch (e) { console.error(e); busy(false); toast("Couldn't change the pages: " + (e.message || e), 6000); }
-  }
-  // put a new set of pages in place: the PDF, the state, the views, and tell the account and other devices
-  async function commit(bytes, st, before, fresh = []) {
-    const hash = await sha(bytes);
-    await loadPdfBytes(bytes, hash);
-    doc.pdfv = (doc.pdfv || 0) + 1;
-    doc.pages = st.pages; doc.strokes = st.strokes; doc.text = st.text; doc.fit = st.fit; doc.flags = st.flags; doc.edits = st.edits;
-    if (st.smx && doc.smx) doc.smx.pages = st.smx;
-    for (let i = 0; i < doc.pages.length; i++) if (!doc.pages[i] || !doc.pages[i].regions) {
-      busy(true, `Getting page ${i + 1} ready…`);
-      const P = await detectPage(i, null); P.regions.forEach(r => { r.id = `${i}:d${rid8()}`; }); doc.pages[i] = P;
+    const doc0 = doc, before = snapshot(), srcBytes = doc.bytes, st = remap(plan, before);
+    pageUndo = before;
+    pending = { map: plan.map(e => e.from != null ? e.from + 1 : e.dup != null ? e.dup + 1 : 0) };
+    install(st, plan.map(e => e.from != null ? e.from : e.dup != null ? e.dup : -1), plan.map((e, i) => e.from == null ? i : -1).filter(i => i >= 0));
+    glideTo(focusAt);
+    if (msg) toast(msg + "  ⌘/Ctrl+Z puts it back.", 3800);
+    // ---- in the background ----
+    const bytes = await buildBytes(srcBytes, plan);
+    if (doc !== doc0) return;                                  // the paper was closed meanwhile
+    await loadPdfBytes(bytes, await sha(bytes));
+    doc.pdfv = (doc.pdfv || 0) + 1; pending = null;
+    for (const i of st.fresh) {                                // the new pages' answer lines (a lined page gets lines to type on)
+      const P = await detectPage(i, null); P.regions.forEach(r => { r.id = `${i}:d${rid8()}`; }); P.tpl = 1; P.tplKind = doc.pages[i].tplKind;
+      doc.pages[i] = P; if (views[i]) rebuildPageFields(i);
     }
-    for (const i of fresh) doc.pages[i].tpl = 1;
-    for (const P of doc.pages) for (const r of P.regions) { r._el = null; r._shape = null; r._lockTag = null; }
-    undoS.length = redoS.length = 0;
-    await findQuestions().catch(e => console.warn("questions", e));
-    linkChoicesAcrossPages(); linkContinuations();
-    buildViews(); setZoom(zoom);
-    updateCount(); renderFlags(); if (window.Marking) Marking.refresh();
-    drawAllEdits();
-    // what changed, for the account and the other devices
-    if (window.Sync && Sync.user && !doc.shared) {
-      const n = Math.max(before.pages.length, doc.pages.length);
-      for (let i = 0; i < n; i++) emit("page:" + i);
-      for (const [p, arr] of Object.entries(before.strokes)) for (const s of arr || []) emit(`s:${p}:${s.id}`);
-      for (const [p, arr] of Object.entries(doc.strokes)) for (const s of arr || []) emit(`s:${p}:${s.id}`);
-      for (const k of new Set([...Object.keys(before.text), ...Object.keys(doc.text)])) if (before.text[k] !== doc.text[k]) emit("text:" + k);
-      for (const k of new Set([...Object.keys(before.flags), ...Object.keys(doc.flags)])) if (!!before.flags[k] !== !!doc.flags[k]) emit("flag:" + k);
-      for (const k of new Set([...Object.keys(before.edits), ...Object.keys(doc.edits)])) emit("edit:" + k);
-      busy(true, "Saving the new pages to your account…");
-      await Sync.uploadPdf(doc, true);
-      delete doc.dirty.pdf; emit("pdf");                      // last, so other devices already have the pages when they fetch the PDF
-    }
+    linkContinuations(); updateCount();
     scheduleSave();
-    pagesChanged();
+    syncPages(before).catch(e => console.warn("sync pages", e));
+    const idle = window.requestIdleCallback || (f => setTimeout(f, 200));
+    idle(() => { if (doc === doc0) findQuestions().then(() => { linkContinuations(); renderSide(); }).catch(e => console.warn("questions", e)); });
   }
-  async function undoPages() {
-    const b = pageUndo; if (!b) return false; pageUndo = null;
-    busy(true, "Putting the pages back…");
-    try {
-      const before = snapshot();
-      const st = { pages: b.pages.map(P => ({ ...P, regions: P.regions.map(r => ({ ...r })) })), strokes: b.strokes, text: b.text, fit: b.fit, flags: b.flags, edits: b.edits, smx: b.smx && b.smx.pages };
-      const keep = currentPage();
-      await commit(b.bytes, st, before);
-      busy(false); requestAnimationFrame(() => { const v = views[Math.min(keep, views.length - 1)]; if (v) $("#pages").scrollTop = v.el.offsetTop - 80; });
+  function undoPages() {
+    const b = pageUndo; if (!b) return Promise.resolve(false); pageUndo = null;
+    const job = pageJob.then(async () => {
+      const before = snapshot(), keep = currentPage();
+      await loadPdfBytes(b.bytes, b.pdf); doc.pdfv = (doc.pdfv || 0) + 1; pending = null;
+      install({ pages: b.pages.map(P => ({ ...P, regions: P.regions.map(r => ({ ...r })) })), strokes: b.strokes, text: b.text, fit: b.fit, flags: b.flags, edits: b.edits, smx: b.smx && b.smx.pages }, null, null);
+      glideTo(Math.min(keep, views.length - 1));
       toast("Pages put back as they were.");
-    } catch (e) { console.error(e); busy(false); toast("Couldn't put the pages back: " + (e.message || e)); }
-    return true;
+      scheduleSave(); syncPages(before).catch(e => console.warn("sync pages", e));
+    });
+    pageJob = job.catch(e => { console.error(e); toast("Couldn't put the pages back: " + (e.message || e)); });
+    return pageJob.then(() => true);
   }
+  // never save half a change (new pages, old PDF): saving waits until the PDF is ready
+  const _saveNow = window.saveNow;
+  window.saveNow = async function () { if (pending) { await pageJob; } return _saveNow(); };
   const ident = () => doc.pages.map((P, i) => ({ from: i }));
   function addPage(after, tpl) {
     const ref = doc.pages[clamp(after, 0, doc.pages.length - 1)];
@@ -419,10 +447,14 @@ window.Studio = (() => {
     const c = $("canvas", li), P = doc.pages[p], W = 180 * Math.min(2, devicePixelRatio || 1), k = W / P.w;
     li.dataset.done = "1";
     try {
-      const page = await pdf.getPage(p + 1), vp = page.getViewport({ scale: k });
-      const t = document.createElement("canvas"); t.width = Math.ceil(vp.width); t.height = Math.ceil(vp.height);
-      const g = t.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, t.width, t.height);
-      await page.render({ canvasContext: g, viewport: vp }).promise;
+      const srcN = window.pageSource(p), t = document.createElement("canvas"); let g;
+      if (!srcN) { t.width = Math.ceil(P.w * k); t.height = Math.ceil(P.h * k); g = t.getContext("2d"); paintTemplate(g, p, k); }
+      else {
+        const page = await pdf.getPage(srcN), vp = page.getViewport({ scale: k });
+        t.width = Math.ceil(vp.width); t.height = Math.ceil(vp.height);
+        g = t.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, t.width, t.height);
+        await page.render({ canvasContext: g, viewport: vp }).promise;
+      }
       rasterEdits(g, p, k);
       for (const pass of ["img", "hl", "pen"]) for (const s of doc.strokes[p] || []) if ((s.t === "img" ? "img" : s.t === "hl" ? "hl" : "pen") === pass) { const pts = dispPts(p, s).map(q => [q[0], src(p, q[1])]); drawStroke(g, s, pts, k); }
       // typed answers as faint bars, so you can see which pages you've answered
@@ -460,12 +492,14 @@ window.Studio = (() => {
 
   // ================= command palette =================
   const tools = [["text", "Text tool", "text", "T"], ["pen", "Pen", "pen", "P"], ["smart", "Smart tool (type and draw)", "smart", "M"], ["hl", "Highlighter", "hl", "H"], ["eraser", "Eraser", "eraser", "E"],
-    ["select", "Select and move drawings", "select", "S"], ["edit", "Edit printed text", "edtxt", "W"], ["snip", "Snip part of a page as a picture", "snip", "X"], ["tick", "Tick (green, in your answer font's style)", "tick", "K"], ["compass", "Compass", "compass", "O"], ["boxes", "Boxes: edit answer spaces", "boxes", "B"]];
+    ["select", "Select and move drawings", "select", "S"], ["edit", "Edit printed text", "edtxt", "W"], ["snip", "Snip part of a page as a picture", "snip", "X"], ["tick", "Tick (green, in your answer font's style)", "tick", "K"], ["shape", "Shapes (rectangle, circle, line, arrow, triangle)", "shape", "U"], ["compass", "Compass", "compass", "O"], ["boxes", "Boxes: edit answer spaces", "boxes", "B"]];
   function commands() {
     const cp = currentPage(), C = [];
     const add = (sec, label, ic, keys, run, words = "") => C.push({ sec, label, ic, keys, run, words });
     for (const [t, l, ic, k] of tools) add("Tools", l, ic, k, () => { toolAuto = false; setTool(t); toolFlash(l.split(" ")[0]); }, t);
     add("Tools", "Protractor and ruler", "prot", "R", () => $("#protBtn").click(), "ruler measure angle");
+    add("Tools", "Stroke eraser (whole lines)", "eraser", "", () => { setEraseMode("stroke"); toolAuto = false; setTool("eraser"); }, "rubber magic");
+    add("Tools", "Precise eraser (only what it touches)", "eraser2", "", () => { setEraseMode("area"); toolAuto = false; setTool("eraser"); }, "rubber partial pixel");
     for (const f of extraCmds) try { f(add); } catch (e) {}
     for (const f of favs()) add("Tools", `Saved ${f.t === "hl" ? "highlighter" : "pen"} · ${f.w}`, f.t === "hl" ? "hl" : "pen", "", () => useFav(f), "favourite preset " + f.c);
     add("Paper", "Go to a question or page…", "goto", "G", () => openJump(), "jump");
@@ -733,7 +767,8 @@ window.Studio = (() => {
     const el = document.createElement("div"); el.className = "tedit"; el.dataset.id = ed.id;
     const f = FONTS[ed.key] || FONTS.arial, lh = ed.lh || ed.fs * 1.2, z = zoom;
     const top = disp(p, ed.base) - ((lh - (f.asc + f.desc) * ed.fs) / 2 + f.asc * ed.fs);
-    Object.assign(el.style, { left: (ed.x0 - 1) * z + "px", top: top * z + "px", font: cssFont(ed.key, ed.b, ed.it, ed.fs * z), lineHeight: lh * z + "px", color: ed.col, "--bg": ed.bg, paddingLeft: z + "px" });
+    Object.assign(el.style, { left: (ed.x0 - 1) * z + "px", top: top * z + "px", font: cssFont(ed.key, ed.b, ed.it, ed.fs * z), lineHeight: lh * z + "px", color: ed.col, paddingLeft: z + "px" });
+    el.style.setProperty("--tbg", ed.bg || "#fff");          // the paper's own colour behind the new words
     el.textContent = ed.text;
     // what it covers: the old words (cover) and the new ones
     const cov = document.createElement("i"); cov.className = "tcover";
@@ -895,7 +930,110 @@ window.Studio = (() => {
     if (T.sharp) s.sh = 1;
     (doc.strokes[p] ||= []).push(s); pushUndo({ t: "add", p, s }); emit(`s:${p}:${s.id}`); scheduleSave(); _drawInk(p); sideDirty(p);
   }
+  // ---------- shapes: drag out a rectangle, circle, line, arrow or triangle, in the pen's colour and size ----------
+  // It snaps when you're close to something tidy (a square, a circle, a level / upright / 45° line, an equilateral
+  // triangle), says so in the label with its size in cm, and is an ordinary stroke afterwards (undo, erase, select).
+  let shapeKind = LS.get("shapeKind") || "rect";
+  const shapeBtn = $('.tools .tool[data-tool="shape"]'), shapePop = $("#shapePop");
+  function markShape() { $$("#shapePop [data-shape]").forEach(b => { b.classList.toggle("on", b.dataset.shape === shapeKind); b.setAttribute("aria-checked", b.dataset.shape === shapeKind); }); shapeBtn.querySelector("use").setAttribute("href", "#s-" + shapeKind); }
+  shapeBtn.addEventListener("click", () => { if (tool === "shape") { markShape(); togglePop(shapePop, shapeBtn, "centre"); } });
+  shapePop.addEventListener("click", e => { const b = e.target.closest("[data-shape]"); if (!b) return; shapeKind = b.dataset.shape; LS.set("shapeKind", shapeKind); markShape(); closePops(); toolAuto = false; if (tool !== "shape") setTool("shape"); });
+  markShape();
+  function shapeFrom(kind, a, b, shift, alt) {
+    let [x0, y0] = a, [x1, y1] = b, snapped = "";
+    const SNAP = 0.09;
+    if (kind === "line" || kind === "arrow") {
+      const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy), ang = Math.atan2(dy, dx), step = Math.PI / 4, near = Math.round(ang / step) * step;
+      if (shift || Math.abs(ang - near) < 5 * Math.PI / 180) { x1 = x0 + L * Math.cos(near); y1 = y0 + L * Math.sin(near); const d = Math.round(Math.abs(near * 180 / Math.PI)) % 180; snapped = d === 0 ? "level" : d === 90 ? "upright" : "45°"; }
+      return { s: { kind, a: [x0, y0], b: [x1, y1] }, snapped };
+    }
+    let w = x1 - x0, h = y1 - y0;
+    if (alt) { x0 -= w; y0 -= h; w *= 2; h *= 2; }
+    const aw = Math.abs(w), ah = Math.abs(h);
+    if (kind === "rect" || kind === "ellipse" || kind === "rtri") {
+      if (shift || (Math.max(aw, ah) > 8 && Math.abs(aw - ah) < SNAP * Math.max(aw, ah))) { const m = Math.max(aw, ah); w = Math.sign(w || 1) * m; h = Math.sign(h || 1) * m; snapped = kind === "rect" ? "square" : kind === "ellipse" ? "circle" : "isosceles"; }
+    } else if (kind === "tri") {
+      const eq = aw * Math.sqrt(3) / 2;
+      if (shift || (aw > 8 && Math.abs(ah - eq) < SNAP * eq)) { h = Math.sign(h || 1) * eq; snapped = "equilateral"; }
+    }
+    const X0 = Math.min(x0, x0 + w), X1 = Math.max(x0, x0 + w), Y0 = Math.min(y0, y0 + h), Y1 = Math.max(y0, y0 + h);
+    if (kind === "rect") return { s: { kind: "poly", rect: true, pts: [[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1]] }, snapped };
+    if (kind === "ellipse") { const rx = (X1 - X0) / 2, ry = (Y1 - Y0) / 2; return { s: { kind: "ellipse", cx: X0 + rx, cy: Y0 + ry, rx, ry: snapped ? rx : ry, rot: 0 }, snapped }; }
+    const down = h >= 0;                     // the point goes the way you drag
+    if (kind === "tri") return { s: { kind: "poly", pts: down ? [[(X0 + X1) / 2, Y0], [X1, Y1], [X0, Y1]] : [[(X0 + X1) / 2, Y1], [X1, Y0], [X0, Y0]] }, snapped };
+    return { s: { kind: "poly", pts: [[x0, y0 + h], [x0, y0], [x0 + w, y0 + h]].map(q => [q[0], q[1]]) }, snapped };
+  }
+  function shapeLabelOf(s, snapped, kind) {
+    const base = kind === "tri" || kind === "rtri" ? (kind === "rtri" ? "Right-angled triangle" : "Triangle") : Geo.shapeLabel(s);
+    return snapped ? `${base}  ·  ${snapped} ✓` : base;
+  }
+  function drawShape(p, e) {
+    if (!canEdit()) return;
+    e.preventDefault();
+    const v = views[p], box = () => v.ink.getBoundingClientRect(), pos = ev => [(ev.clientX - box().left) / zoom, (ev.clientY - box().top) / zoom];
+    try { v.ink.setPointerCapture(e.pointerId); } catch (err) {}
+    const a = pos(e), kind = shapeKind, stroke = { id: rid8(), t: "pen", c: colour, w: width, sh: 1, pts: [], _live: [a] };
+    (doc.strokes[p] ||= []).push(stroke); v.drawing = true;
+    let last = null, lastSnap = "";
+    const mv = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      const q = pos(ev); if (Math.hypot(q[0] - a[0], q[1] - a[1]) * zoom < 3) return;
+      const r = shapeFrom(kind, a, q, ev.shiftKey, ev.altKey); last = r;
+      stroke._live = Shapes.points(r.s, width);
+      if (r.snapped && r.snapped !== lastSnap && navigator.vibrate) try { navigator.vibrate(6); } catch (err) {}
+      lastSnap = r.snapped;
+      Geo.tag(p, q, shapeLabelOf(r.s, r.snapped, kind)); _drawInk(p);
+    };
+    const up = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      v.ink.removeEventListener("pointermove", mv); v.ink.removeEventListener("pointerup", up); v.ink.removeEventListener("pointercancel", up);
+      Geo.tag(); v.drawing = false;
+      const arr = doc.strokes[p];
+      if (!last) { arr.splice(arr.indexOf(stroke), 1); _drawInk(p); return; }       // just a tap
+      stroke.pts = stroke._live.map(q => toAnchor(p, q[0], q[1])); delete stroke._live;
+      pushUndo({ t: "add", p, s: stroke }); emit(`s:${p}:${stroke.id}`); scheduleSave(); _drawInk(p); sideDirty(p);
+    };
+    v.ink.addEventListener("pointermove", mv); v.ink.addEventListener("pointerup", up); v.ink.addEventListener("pointercancel", up);
+  }
+  // ---------- two erasers: the stroke eraser (a whole line at a touch) and the precise one (only what it touches) ----------
+  let eraseMode = LS.get("eraseMode") === "area" ? "area" : "stroke";
+  const eraseBtn = $('.tools .tool[data-tool="eraser"]'), erasePop = $("#erasePop");
+  function markErase() { $$("#erasePop [data-erase]").forEach(b => { b.classList.toggle("on", b.dataset.erase === eraseMode); b.setAttribute("aria-checked", b.dataset.erase === eraseMode); }); eraseBtn.querySelector("use").setAttribute("href", eraseMode === "area" ? "#i-eraser2" : "#i-eraser"); eraseBtn.querySelector(".lbl").textContent = eraseMode === "area" ? "Precise" : "Eraser"; }
+  function setEraseMode(m) { eraseMode = m === "area" ? "area" : "stroke"; LS.set("eraseMode", eraseMode); markErase(); }
+  eraseBtn.addEventListener("click", () => { if (tool === "eraser" && eraseBtn.dataset.was === "1") { markErase(); togglePop(erasePop, eraseBtn, "centre"); } eraseBtn.dataset.was = "1"; });
+  eraseBtn.addEventListener("pointerdown", () => { eraseBtn.dataset.was = tool === "eraser" ? "1" : "0"; });
+  erasePop.addEventListener("click", e => { const b = e.target.closest("[data-erase]"); if (!b) return; setEraseMode(b.dataset.erase); closePops(); toolAuto = false; if (tool !== "eraser") setTool("eraser"); });
+  markErase();
+  // the precise eraser: lines are cut where it passes and only the touched part goes. Each cut piece is a stroke of
+  // its own (a "split" undo puts the original back in one step)
+  function eraseArea(p, q, out) {
+    const arr = doc.strokes[p] || [], R = 5.5 / Math.max(0.6, Math.min(1.6, zoom / 1.5)); let hit = false;
+    out.added ||= [];
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const s = arr[i]; if (!s || s.t === "img" || s._live) continue;
+      const pts = dispPts(p, s); if (!pts.length) continue;
+      const reach = R + s.w / 2;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const t of pts) { x0 = Math.min(x0, t[0]); y0 = Math.min(y0, t[1]); x1 = Math.max(x1, t[0]); y1 = Math.max(y1, t[1]); }
+      if (q[0] < x0 - reach || q[0] > x1 + reach || q[1] < y0 - reach || q[1] > y1 + reach) continue;
+      const dense = [];
+      for (let k = 0; k < pts.length; k++) {
+        dense.push(pts[k]); if (k === pts.length - 1) break;
+        const a = pts[k], b = pts[k + 1], d = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.ceil(d / 1.2);
+        for (let j = 1; j < m; j++) dense.push([a[0] + (b[0] - a[0]) * j / m, a[1] + (b[1] - a[1]) * j / m]);
+      }
+      const keep = dense.map(t => Math.hypot(t[0] - q[0], t[1] - q[1]) > reach);
+      if (keep.every(Boolean)) continue;
+      hit = true; arr.splice(i, 1);
+      const ai = out.added.indexOf(s); if (ai >= 0) out.added.splice(ai, 1); else out.push(s);
+      let run = []; const pieces = [];
+      const flush = () => { if (run.length >= 2) { const n = { ...s, id: rid8(), pts: run.map(t => toAnchor(p, t[0], t[1])) }; delete n.pr; delete n._live; delete n._pr; pieces.push(n); } run = []; };
+      dense.forEach((t, k) => keep[k] ? run.push(t) : flush()); flush();
+      arr.splice(i, 0, ...pieces); out.added.push(...pieces);
+    }
+    if (hit) _drawInk(p);
+  }
   function pointerDown(p, e, t) {
+    if (t === "shape") { drawShape(p, e); return; }
     if (t === "tick") {
       e.preventDefault(); const v = views[p], r = v.ink.getBoundingClientRect();
       placeTick(p, (e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom);
@@ -910,6 +1048,7 @@ window.Studio = (() => {
     if (t !== "edit") { closeEditor(); if (hoverEl) hoverEl.hidden = true; }
     $("#editor").classList.toggle("editing-text", t === "edit");
     if (t === "edit" && doc && !doc._editTip) { doc._editTip = 1; toast("Edit text: click a printed word, or drag across several, then type the new wording.", 4200); }
+    if (t === "shape") { markShape(); if (doc && !doc._shapeTip) { doc._shapeTip = 1; setTimeout(() => { if (tool === "shape" && shapeBtn.offsetParent) togglePop(shapePop, shapeBtn, "centre"); }, 0); } }
     if (t === "snip" && doc && !doc._snipTip) { doc._snipTip = 1; toast("Snip: drag a box over what you want as a picture.", 3200); }
     const on = $(`.tools .tool[data-tool="${t}"]`); if (on && on.scrollIntoView && slim) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
@@ -1049,7 +1188,7 @@ window.Studio = (() => {
   }, true);
 
   // ================= keyboard =================
-  const TOOL_KEYS = { k: "tick", t: "text", p: "pen", m: "smart", h: "hl", e: "eraser", s: "select", w: "edit", x: "snip", o: "compass", b: "boxes" };
+  const TOOL_KEYS = { u: "shape", k: "tick", t: "text", p: "pen", m: "smart", h: "hl", e: "eraser", s: "select", w: "edit", x: "snip", o: "compass", b: "boxes" };
   document.addEventListener("keydown", e => {
     if (!editorOn()) return;
     const a = document.activeElement, typing = a && (/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName) || a.isContentEditable), mod = e.metaKey || e.ctrlKey;
@@ -1062,6 +1201,7 @@ window.Studio = (() => {
     if (e.key === "Escape" && slim) { expandBar(); return; }
     if (e.key === "/" ) { e.preventDefault(); openPalette(); return; }
     if (boxMode && k !== "b") return;
+    if (k === "e" && tool === "eraser" && !e.shiftKey) { e.preventDefault(); setEraseMode(eraseMode === "area" ? "stroke" : "area"); toolFlash(eraseMode === "area" ? "Precise eraser" : "Stroke eraser"); return; }
     if (TOOL_KEYS[k] && !e.shiftKey) { e.preventDefault(); toolAuto = false; setTool(TOOL_KEYS[k]); toolFlash($(`.tools .tool[data-tool="${TOOL_KEYS[k]}"] .lbl`).textContent); return; }
     if (k === "r") { e.preventDefault(); $("#protBtn").click(); return; }
     if (k === "l") { e.preventDefault(); setSide(!sideOn); return; }
@@ -1070,7 +1210,7 @@ window.Studio = (() => {
 
   // ================= opening and leaving a paper =================
   const _showHome = showHome;
-  window.showHome = async function (force) { closePops(); closeEditor(); if ($("#palDlg").open) $("#palDlg").close(); pageUndo = null; wordCache.clear(); await _showHome(force); };
+  window.showHome = async function (force) { await pageJob; closePops(); closeEditor(); if ($("#palDlg").open) $("#palDlg").close(); pageUndo = null; wordCache.clear(); await _showHome(force); };
   const _openDoc = openDoc;
   window.openDoc = async function (d, fresh) {
     pageUndo = null; wordCache.clear(); slim = false; bar.classList.remove("slim"); lastY = 0;
@@ -1087,5 +1227,18 @@ window.Studio = (() => {
   applyBarStyle();
 
   const extraCmds = [];
-  return { addCommands: f => extraCmds.push(f), hl, drawImage, exportImage, exportEdits, rasterEdits, drawEdits, drawAllEdits, pointerDown, toolChanged, undoEdit, pagesChanged, setTheme, openPalette, addPage, deletePage, movePage, setSide, get slim() { return slim; }, setSlim };
+  // ---------- Flag and Code in the toolbar (when there's no margin beside the page for them) ----------
+  const ctxGrp = $("#ctxGrp");
+  for (const [id, target] of [["#ctxFlag", "#flagFloat"], ["#ctxCode", "#codeFloat"]]) {
+    const b = $(id); b.addEventListener("pointerdown", e => e.preventDefault());      // keep the cursor in the answer
+    b.addEventListener("click", () => { $(target).click(); });
+  }
+  function ctx(show, flagged, code, codeOk) {
+    if (!ctxGrp) return;
+    if (!show) { ctxGrp.hidden = true; return; }
+    ctxGrp.hidden = false; $("#ctxFlag").classList.toggle("on", !!flagged); $("#ctxFlag .lbl").textContent = flagged ? "Flagged" : "Flag";
+    $("#ctxCode").hidden = !codeOk; $("#ctxCode").classList.toggle("on", !!code);
+    placeInd();
+  }
+  return { ctx, get eraseMode() { return eraseMode; }, eraseArea, setEraseMode, pagesReady, paintTemplate, addCommands: f => extraCmds.push(f), hl, drawImage, exportImage, exportEdits, rasterEdits, drawEdits, drawAllEdits, pointerDown, toolChanged, undoEdit, pagesChanged, setTheme, openPalette, addPage, deletePage, movePage, setSide, get slim() { return slim; }, setSlim };
 })();

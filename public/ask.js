@@ -100,6 +100,28 @@ const Ask = window.Ask = (() => {
     const data = c.toDataURL("image/jpeg", 0.6).split(",")[1]; c.width = 0;
     return data;
   }
+  let mode = (() => { try { return localStorage.getItem("askMode") === "agent" ? "agent" : "chat"; } catch (e) { return "chat"; } })();
+  function spacesList() {
+    const host = $("#pages"), cur = currentPage(), map = {}, idx = labelIndex();
+    const top = host.scrollTop, bottom = top + host.clientHeight;
+    const onScreen = (p, r) => { const v = views[p]; if (!v || !v.visible) return false; const t = pageTop(p) + disp(p, r.y0) * zoom, b = pageTop(p) + disp(p, r.y1) * zoom; return b > top + 40 && t < bottom - 20; };
+    const rows = { now: [], near: [], far: [] }; let n = 0;
+    doc.pages.forEach((P, p) => (P.regions || []).filter(r => r.kind !== "choice").sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0).forEach(r => {
+      const id = "S" + (++n); map[id] = { p, r };
+      const lab = qName(labelAt(idx, p, r.y0 + 6)), t = (doc.text[r.id] || "").replace(/[\u2061\u2063]/g, "");
+      const size = r.kind === "lines" ? `${(r.ys || []).length || 1} printed line${(r.ys || []).length === 1 ? "" : "s"}` : r.kind === "cell" ? "a table cell" : "a box";
+      const full = `${id}: ${lab}, page ${p + 1}, ${size}. Now: ${t.trim() ? JSON.stringify(t.slice(0, 400)) : "(empty)"}`;
+      if (onScreen(p, r)) rows.now.push(full);
+      else if (Math.abs(p - cur) <= 2) rows.near.push(full);
+      else rows.far.push(`${id}: ${lab}, page ${p + 1}${t.trim() ? " (has writing)" : ""}`);
+    }));
+    const far = rows.far.slice(0, 220);
+    return { map, text: [
+      `ANSWER SPACES ON SCREEN NOW (use these unless they mean another question):\n${rows.now.join("\n") || "(none on screen)"}`,
+      rows.near.length ? `ANSWER SPACES ON NEARBY PAGES:\n${rows.near.slice(0, 120).join("\n")}` : "",
+      far.length ? `OTHER ANSWER SPACES (only if they clearly mean one of these):\n${far.join("\n")}` : "",
+    ].filter(Boolean).join("\n\n") };
+  }
   function context(text) {
     const H = here(), Q = questionAt(H.p, H.y);
     return [
@@ -116,7 +138,7 @@ const Ask = window.Ask = (() => {
   function render() {
     const box = $("#askLog"); if (!box || !doc) return;
     const list = chats.get(doc.id) || [];
-    box.innerHTML = list.length ? list.map(m => `<div class="mkmsg ${m.role}">${link(html(m.text)).replace(/\n/g, "<br>")}${m.by ? `<small>${html(m.by)}</small>` : ""}</div>`).join("")
+    box.innerHTML = list.length ? list.map((m, i) => `<div class="mkmsg ${m.role}">${link(html(m.text)).replace(/\n/g, "<br>")}${m.done ? `<div class="agentdone">✍️ ${html(m.done)}${m.undo && m.undo.length ? ` <button type="button" data-undo="${i}">${m.undone ? "Redo" : "Undo"}</button>` : ""}</div>` : ""}${m.by ? `<small>${html(m.by)}</small>` : ""}</div>`).join("")
       : `<p class="note">Ask while you work: "give me a hint for this one", "is my answer right so far?", "what does 'specific heat capacity' mean?", "which page is the electric fields question on?". The question you're on (and a picture of it) goes with what you ask.</p>`;
     box.scrollTop = box.scrollHeight;
   }
@@ -136,12 +158,66 @@ const Ask = window.Ask = (() => {
     } catch (e) { console.warn(e); ctx = ctx || `Paper: ${doc.name}`; }
     list.push({ role: "user", text }); const pending = { role: "assistant", text: "…" }; list.push(pending); render();
     try {
-      const r = await Sync.api("/api/ai/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "help", context: ctx, image, messages: list.filter(m => m !== pending).map(m => ({ role: m.role, text: m.text })) }) });
+      let spaces = null;
+      if (mode === "agent") { spaces = spacesList(); ctx = `${ctx}\n\n${spaces.text}`; }
+      const r = await Sync.api("/api/ai/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: mode === "agent" ? "agent" : "help", context: ctx, image, messages: list.filter(m => m !== pending).map(m => ({ role: m.role, text: m.text })) }) });
       const j = await r.json().catch(() => ({}));
       pending.text = j.text || j.error || (r.status === 429 ? "That's today's limit. Try again tomorrow." : "No answer just now."); pending.by = j.provider || "";
+      if (spaces && j.text) await agentApply(pending, j.text, spaces.map);
     } catch (e) { pending.text = e.message || "No answer just now."; }
     render();
   }
+  // the agent's answer: {"reply", "actions": [{do: write|append|new, space, question, text}]}
+  function parseAgent(t) {
+    const m = String(t).match(/\{[\s\S]*\}/); if (!m) return null;
+    try { const o = JSON.parse(m[0]); return o && typeof o === "object" ? o : null; } catch (e) { return null; }
+  }
+  async function agentApply(msg, raw, map) {
+    const o = parseAgent(raw);
+    if (!o) return;                                        // a plain reply: show it as it is
+    msg.text = String(o.reply || "Done.");
+    const undo = [], changed = [];
+    const put = (p, r, val) => {
+      const ta = elFor(r); if (!ta) return false;
+      undo.push({ id: r.id, before: doc.text[r.id] || "", after: val });
+      ta.value = val; ta.dispatchEvent(new Event("input", { bubbles: true })); changed.push([p, r]); return true;
+    };
+    for (const a of (Array.isArray(o.actions) ? o.actions : []).slice(0, 16)) {
+      const text = String(a.text || "").replace(/\r/g, "").slice(0, 4000); if (!text.trim()) continue;
+      if (a.do === "write" || a.do === "append") {
+        const t = map[a.space]; if (!t) continue;
+        const cur = doc.text[t.r.id] || "";
+        put(t.p, t.r, a.do === "append" && cur.trim() ? cur.replace(/\s+$/, "") + "\n" + text : text);
+      } else if (a.do === "new") {
+        // a new box under that question: the first clear area below its printed words
+        const e = labelIndex().find(x => qName(x.label).replace(/\s+/g, "").toLowerCase() === ("Q" + String(a.question || "").replace(/^q/i, "")).replace(/\s+/g, "").toLowerCase() || x.label === a.question);
+        const H = here(), p = e ? e.p : H.p, lines = lineText(p).filter(L => !e || (L.y > e.y - 2));
+        let y = e ? e.y : H.y; for (const L of lines) { if (L.y - y > 40) break; y = L.y; }
+        const before = new Set(doc.pages[p].regions);
+        await addSpaceAt(p, [Math.min(80, doc.pages[p].w / 3), disp(p, y + 16)]);
+        const r = doc.pages[p].regions.find(x => !before.has(x));
+        if (r) put(p, r, text);
+      }
+    }
+    if (changed.length) {
+      msg.undo = undo; msg.done = `Wrote in ${changed.length} answer space${changed.length === 1 ? "" : "s"}.`;
+      flashRegions(changed);
+      const [p, r] = changed[0]; if (!views[p] || !views[p].visible) scrollToShow(p, r);
+    } else if ((o.actions || []).length) msg.done = "Nothing could be written (the spaces it named weren't found).";
+  }
+  function undoAgent(i) {
+    const m = (chats.get(doc.id) || [])[i]; if (!m || !m.undo) return;
+    const back = !m.undone;
+    for (const u of back ? m.undo.slice().reverse() : m.undo) { const r = findRegion(u.id); const ta = r && elFor(r); if (!ta) continue; ta.value = back ? u.before : u.after; ta.dispatchEvent(new Event("input", { bubbles: true })); }
+    m.undone = back; render();
+  }
+  function setMode(m) {
+    mode = m === "agent" ? "agent" : "chat"; try { localStorage.setItem("askMode", mode); } catch (e) {}
+    $$("#askPop .askmode button").forEach(b => { b.classList.toggle("on", b.dataset.mode === mode); b.setAttribute("aria-checked", b.dataset.mode === mode); });
+    $("#askIn").placeholder = mode === "agent" ? "Tell it what to write, e.g. \"put my answer to 3b in the box: …\" or \"fill in a model answer for this\"" : "Ask about this question, or where something is in the paper…";
+  }
+  $$("#askPop .askmode button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  setMode(mode);
   function open() {
     if (!doc) return;
     const pop = $("#askPop"); pop.hidden = false;
@@ -158,6 +234,6 @@ const Ask = window.Ask = (() => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#askForm").requestSubmit(); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
   });
-  $("#askLog").addEventListener("click", e => { const b = e.target.closest(".pglink"); if (b) goToPage(+b.dataset.p); });
-  return { open, close, send, context, here, questionAt };
+  $("#askLog").addEventListener("click", e => { const b = e.target.closest(".pglink"); if (b) goToPage(+b.dataset.p); const u = e.target.closest("[data-undo]"); if (u) undoAgent(+u.dataset.undo); });
+  return { open, close, send, context, here, questionAt, spacesList, agentApply, setMode, get mode() { return mode; } };
 })();

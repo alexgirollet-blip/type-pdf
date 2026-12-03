@@ -158,13 +158,21 @@
     <symbol id="i-edtxt" viewBox="0 0 24 24"><path d="M4 6V4.5h10V6"/><path d="M9 4.5v12"/><path d="M7 16.5h4"/><path d="M17.8 10.2l2 2-5.6 5.6-2.6.6.6-2.6z"/></symbol>
     <symbol id="i-snip" viewBox="0 0 24 24"><path d="M7 3.5v13.5h13.5"/><path d="M3.5 7H17v13.5"/><path d="M10 10.5h3.5V14" stroke-dasharray="1.6 1.8"/></symbol>
     <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5.5" y="4.5" width="13" height="16" rx="2.5"/><path d="M9 4.5V3.5h6v1"/><path d="M9 11h6M9 14.5h4"/></symbol>
+    <symbol id="i-shape" viewBox="0 0 24 24"><rect x="3.5" y="10.5" width="9" height="9" rx="1.2"/><circle cx="15.5" cy="8.5" r="5"/></symbol>
+    <symbol id="s-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
+    <symbol id="s-ellipse" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8.5" ry="6.5"/></symbol>
+    <symbol id="s-line" viewBox="0 0 24 24"><path d="M5 19 19 5"/></symbol>
+    <symbol id="s-arrow" viewBox="0 0 24 24"><path d="M5 19 19 5"/><path d="M11 5h8v8"/></symbol>
+    <symbol id="s-tri" viewBox="0 0 24 24"><path d="M12 4.5 20.5 19h-17z"/></symbol>
+    <symbol id="s-rtri" viewBox="0 0 24 24"><path d="M5 4.5V19h14.5z"/></symbol>
+    <symbol id="i-eraser2" viewBox="0 0 24 24"><path d="M8.5 19.5 3.8 14.8a1.8 1.8 0 0 1 0-2.6l8.4-8.4a1.8 1.8 0 0 1 2.6 0l4.4 4.4a1.8 1.8 0 0 1 0 2.6l-8.5 8.7z"/><path d="M11.5 19.5H20"/><circle cx="18.5" cy="15.5" r="1" fill="currentColor" stroke="none"/><circle cx="21" cy="13" r=".8" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-boxes" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="13" height="10" rx="1.5" stroke-dasharray="2.4 2.2"/><path d="M18.5 14v7M15 17.5h7"/></symbol>
     <symbol id="i-prot" viewBox="0 0 24 24"><path d="M3 17h18"/><path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17 16.5 10.5"/><path d="M6.5 13.5l1 .8M12 8v1.4M17.5 13.5l-1 .8"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
     <symbol id="i-tick" viewBox="0 0 24 24"><path d="M4.5 12.5c1.6 1 3 2.6 4.4 5 2.6-5.3 6.2-9.5 10.6-12.5"/></symbol>
     <symbol id="i-addpage" viewBox="0 0 24 24"><path d="M13.5 3.5H7A2.5 2.5 0 0 0 4.5 6v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9.5z"/><path d="M13.5 3.5v6h6"/><path d="M12 12.5v5M9.5 15h5"/></symbol>
-    <symbol id="i-goto" viewBox="0 0 24 24"><path d="M5 4.5v15"/><path d="M5 5h10.5l-2 3.5 2 3.5H5"/></symbol>
+    <symbol id="i-goto" viewBox="0 0 24 24"><path d="M4 12h12"/><path d="m11.5 7 5 5-5 5"/><path d="M20 5v14"/></symbol>
     <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></symbol>
     <symbol id="i-ask" viewBox="0 0 24 24"><path d="M10 3.5l1.6 4.4L16 9.5l-4.4 1.6L10 15.5l-1.6-4.4L4 9.5l4.4-1.6z"/><path d="M17.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
     <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.5 1.5"/><path d="M9.5 3h5M12 3v3.5"/></symbol>
@@ -207,10 +215,11 @@
         <button class="tool on" data-tool="pen" title="Pen: only draws, never types (P)"><svg><use href="#i-pen"/></svg><span class="lbl">Pen</span></button>
         <button class="tool" data-tool="smart" title="Smart: tap an answer space to type, drag to draw (M)"><svg><use href="#i-smart"/></svg><span class="lbl">Smart</span></button>
         <button class="tool" data-tool="hl" title="Highlighter (H)"><svg><use href="#i-hl"/></svg><span class="lbl">Highlight</span></button>
-        <button class="tool" data-tool="eraser" title="Eraser (E)"><svg><use href="#i-eraser"/></svg><span class="lbl">Eraser</span></button>
+        <button class="tool" data-tool="eraser" title="Eraser: tap again to choose the stroke eraser (whole lines) or the precise eraser (only what it touches) (E)"><svg><use href="#i-eraser"/></svg><span class="lbl">Eraser</span></button>
         <button class="tool" data-tool="select" title="Select: draw a box round drawings, then drag them anywhere, even to another page (S)"><svg><use href="#i-select"/></svg><span class="lbl">Select</span></button>
         <button class="tool" data-tool="edit" title="Edit printed text: select words on the paper and retype them, in the paper's own font (W)"><svg><use href="#i-edtxt"/></svg><span class="lbl">Edit text</span></button>
         <button class="tool" data-tool="snip" title="Snip: drag a box over part of a page to copy it as a picture, then paste it anywhere (X)"><svg><use href="#i-snip"/></svg><span class="lbl">Snip</span></button>
+        <button class="tool" data-tool="shape" title="Shapes: drag to draw a rectangle, circle, line, arrow or triangle. It snaps to a square, circle or level line when you're close (U)"><svg><use href="#i-shape"/></svg><span class="lbl">Shapes</span></button>
         <button class="tool" data-tool="tick" title="Tick: tap the page to put a green tick there, drawn in the style of your answer font (K)"><svg class="tickico"><use href="#i-tick"/></svg><span class="lbl">Tick</span></button>
         <button class="tool" data-tool="compass" title="Compass: press where the point goes, drag out the radius (shown in mm), let go to draw the circle"><svg><use href="#i-compass"/></svg><span class="lbl">Compass</span></button>
         <button class="tool" data-tool="boxes" title="Boxes: add, move, resize or delete answer spaces (B)"><svg><use href="#i-boxes"/></svg><span class="lbl">Boxes</span></button>
@@ -240,6 +249,10 @@
       <button id="askBtn" class="tb ask" title="Ask the AI while you work: hints, checking your working, or where something is in the paper. The question you're on goes with what you ask."><svg><use href="#i-ask"/></svg><span class="lbl">Ask</span></button>
       <button class="tb timer" id="timerBtn" title="Timer"><svg><use href="#i-timer"/></svg><span id="timerTxt">Timer</span></button>
       <span class="count opt" id="count" title="Answer spaces with something typed in them"></span>
+      <span class="grp ctxgrp" id="ctxGrp" hidden>
+        <button type="button" id="ctxFlag" class="tb" title="Flag this answer to come back to"><svg><use href="#i-flag"/></svg><span class="lbl">Flag</span></button>
+        <button type="button" id="ctxCode" class="tb" title="Code mode: monospace, no capitals or corrections, Tab indents"><span class="codeico">&lt;/&gt;</span><span class="lbl">Code</span></button>
+      </span>
       <button id="marksBtn" class="ib" title="Marks: import a marking, see your score, show or hide the red pen" aria-label="Marks"><svg><use href="#i-marks"/></svg></button>
       <button id="moreBtn" class="ib" title="More: answer font and colour, flags, Export for AI, theme…" aria-label="More" aria-haspopup="true"><svg><use href="#i-more"/></svg></button>
       <button class="primary" id="exportBtn" title="Download the paper with your answers on it"><svg><use href="#i-export"/></svg><span class="lbl">Export</span></button>
@@ -289,6 +302,22 @@
     <b class="mhead">Saved pens <small>tap to use, hold or right-click to forget</small></b>
     <div class="favs" id="favs"></div>
     <button type="button" id="favAdd" class="ghost">+ Save this pen</button>
+  </div>
+
+  <div class="pop erasepop" id="erasePop" hidden role="radiogroup" aria-label="Eraser">
+    <button type="button" data-erase="stroke" role="radio"><svg><use href="#i-eraser"/></svg><span><b>Stroke eraser</b><small>Rubs out a whole line at a touch</small></span></button>
+    <button type="button" data-erase="area" role="radio"><svg><use href="#i-eraser2"/></svg><span><b>Precise eraser</b><small>Only rubs out what it touches</small></span></button>
+    <small class="ehint">Press E again to switch.</small>
+  </div>
+
+  <div class="pop shapepop" id="shapePop" hidden role="radiogroup" aria-label="Shape">
+    <button type="button" data-shape="rect" role="radio" title="Rectangle (snaps to a square)"><svg><use href="#s-rect"/></svg><span>Rectangle</span></button>
+    <button type="button" data-shape="ellipse" role="radio" title="Ellipse (snaps to a circle)"><svg><use href="#s-ellipse"/></svg><span>Circle</span></button>
+    <button type="button" data-shape="line" role="radio" title="Line (snaps level, upright and to 45°)"><svg><use href="#s-line"/></svg><span>Line</span></button>
+    <button type="button" data-shape="arrow" role="radio" title="Arrow (snaps level, upright and to 45°)"><svg><use href="#s-arrow"/></svg><span>Arrow</span></button>
+    <button type="button" data-shape="tri" role="radio" title="Triangle (snaps to equilateral)"><svg><use href="#s-tri"/></svg><span>Triangle</span></button>
+    <button type="button" data-shape="rtri" role="radio" title="Right-angled triangle"><svg><use href="#s-rtri"/></svg><span>Right angle</span></button>
+    <small>Hold Shift to force a square, circle or 45°. Alt draws from the middle.</small>
   </div>
 
   <div class="pop tplpop" id="tplPop" hidden>
@@ -362,7 +391,7 @@
     <div class="findlist" id="findList"></div>
   </div>
   <div class="pop askpop" id="askPop" hidden>
-    <div class="row askhead"><b>✨ Ask while you work</b><span class="grow"></span><button type="button" id="askClose" aria-label="Close" title="Close (Esc)">✕</button></div>
+    <div class="row askhead"><b>✨ Ask</b><div class="seg askmode" role="radiogroup" aria-label="Mode"><button type="button" data-mode="chat" role="radio" title="Chat: hints, explanations, checking your working">Chat</button><button type="button" data-mode="agent" role="radio" title="Agent: the AI can write into the answer spaces for you (you can undo it)">Agent</button></div><span class="grow"></span><button type="button" id="askClose" aria-label="Close" title="Close (Esc)">✕</button></div>
     <div class="mkchatlog asklog" id="askLog" aria-live="polite"></div>
     <form id="askForm" class="row">
       <textarea id="askIn" rows="2" placeholder="Ask about this question, or where something is in the paper…" aria-label="Ask the AI"></textarea>
@@ -531,6 +560,7 @@
 <script src="topics.js"></script>
 <script src="girolib.js"></script>
 <script src="hubdock.js"></script>
+<script src="templates.js"></script>
 <script src="studio.js"></script>
 <script src="maths.js"></script>
 <script>fetch("/api/config").then(r => r.json()).then(c => { if (c.hubUrl) HubDock.init(c.hubUrl); }).catch(() => {});</script>

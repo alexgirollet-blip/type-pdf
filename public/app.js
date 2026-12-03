@@ -1228,13 +1228,19 @@ async function renderPage(p) {
   if (v.rendering) { v.again = true; return; }
   v.rendering = true;
   try {
-    const page = await pdf.getPage(p + 1);
-    const vp = page.getViewport({ scale: want });
-    const c = document.createElement("canvas"); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
-    const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
-    await page.render({ canvasContext: ctx, viewport: vp }).promise;
-    v.bm = c; v.bmZoom = want;
-  } catch (e) { console.error(e); }
+    const srcN = window.pageSource ? pageSource(p) : p + 1, c = document.createElement("canvas");
+    if (!srcN) {                                             // a page just added: its ruling, drawn here until its PDF is ready
+      await null;                                            // never finish in the same breath (composite → renderPage → …)
+      const P = doc.pages[p]; c.width = Math.ceil(P.w * want); c.height = Math.ceil(P.h * want); Studio.paintTemplate(c.getContext("2d"), p, want);
+    } else {
+      const page = await pdf.getPage(srcN);
+      const vp = page.getViewport({ scale: want });
+      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    }
+    v.bm = c; v.bmZoom = want; v.failed = 0;
+  } catch (e) { console.error(e); v.failed = Date.now(); }
   v.rendering = false;
   if (v.again) { v.again = false; return renderPage(p); }
   if (v.visible) composite(p);
@@ -1243,7 +1249,7 @@ async function renderPage(p) {
 function dropBitmap(p) { const v = views[p]; if (v.bm) { v.bm.width = v.bm.height = 0; v.bm = null; v.bmZoom = 0; } v.pg.width = v.pg.height = 0; v.shown = 0; }
 function composite(p) {
   const v = views[p], P = doc.pages[p]; if (!v) return;
-  if (!v.bm) { if (v.visible && !(v.shown === Math.min(zoom * dpr, 4) && v.shownGap === totalGap(p) && v.pg.width)) renderPage(p); return; }
+  if (!v.bm) { if (v.visible && !(v.failed && Date.now() - v.failed < 1000) && !(v.shown === Math.min(zoom * dpr, 4) && v.shownGap === totalGap(p) && v.pg.width)) renderPage(p); return; }
   v.shownGap = totalGap(p);
   const k = v.bmZoom, H = P.h + totalGap(p);
   const cw = Math.round(P.w * zoom * dpr), ch = Math.round(H * zoom * dpr);
@@ -1433,7 +1439,7 @@ function bindInk(p, v) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.pointerType === "pen") sawPen();
     if (tool === "select") { selDown(p, e); return; }
-    if ((tool === "edit" || tool === "snip" || tool === "tick") && window.Studio) { Studio.pointerDown(p, e, tool); return; }
+    if ((tool === "edit" || tool === "snip" || tool === "tick" || tool === "shape") && window.Studio) { Studio.pointerDown(p, e, tool); return; }
     if (tool === "compass" && Geo.compassDown(p, e)) return;
     const p0 = pos(e);
     // Text and Smart: a click inside the answer you're typing in places the cursor, drag selects text.
@@ -1562,7 +1568,9 @@ function bindInk(p, v) {
       else if (tool === "text") addSpaceAt(p, st.start);
     } else if (st.stroke) { finish(); pushUndo({ t: "add", p, s: st.stroke }); emit(`s:${p}:${st.stroke.id}`); scheduleSave(); drawInk(p); }
     else if (st.erased && st.erased.length) {
-      pushUndo({ t: "erase", p, list: st.erased }); st.erased.forEach(s => emit(`s:${p}:${s.id}`)); scheduleSave();
+      if (st.erased.added) { pushUndo({ t: "split", p, removed: st.erased.slice(), added: st.erased.added.slice() }); st.erased.added.forEach(s => emit(`s:${p}:${s.id}`)); }
+      else pushUndo({ t: "erase", p, list: st.erased });
+      st.erased.forEach(s => emit(`s:${p}:${s.id}`)); scheduleSave();
       if (tool === "eraser") { toolAuto = false; setTool(drawTool); toolFlash(drawTool === "hl" ? "Highlighter" : drawTool === "smart" ? "Smart" : "Pen"); }   // erased something: straight back to writing
     }
     st = null;
@@ -1718,6 +1726,7 @@ function offsetAt(ta, x, y) {
   return clamp(off, 0, ta.value.length);
 }
 function eraseAt(p, q, out) {
+  if (window.Studio && Studio.eraseMode === "area") return Studio.eraseArea(p, q, out);     // the precise eraser
   const arr = doc.strokes[p] || []; let hit = false;
   for (let i = arr.length - 1; i >= 0; i--) {
     const s = arr[i]; if (s.t === "img") continue;
@@ -1734,8 +1743,9 @@ for (const ev of ["touchstart", "touchmove"]) $("#pages").addEventListener(ev, e
 }, { passive: false });
 
 function pushUndo(a) { undoS.push(a); redoS.length = 0; }
-function undo() { clearInkSel(); const a = undoS.pop(); if (!a) return; if (a.t === "edit") { Studio.undoEdit(a, "before"); redoS.push(a); return; } if (a.t === "move") { applyMove(a, "before"); redoS.push(a); return; } const arr = doc.strokes[a.p] ||= []; if (a.t === "add") { const i = arr.indexOf(a.s); if (i >= 0) arr.splice(i, 1); emit(`s:${a.p}:${a.s.id}`); } else { arr.push(...a.list); a.list.forEach(s => emit(`s:${a.p}:${s.id}`)); } redoS.push(a); drawInk(a.p); scheduleSave(); }
-function redo() { clearInkSel(); const a = redoS.pop(); if (!a) return; if (a.t === "edit") { Studio.undoEdit(a, "after"); undoS.push(a); return; } if (a.t === "move") { applyMove(a, "after"); undoS.push(a); return; } const arr = doc.strokes[a.p] ||= []; if (a.t === "add") { arr.push(a.s); emit(`s:${a.p}:${a.s.id}`); } else a.list.forEach(s => { const i = arr.indexOf(s); if (i >= 0) arr.splice(i, 1); emit(`s:${a.p}:${s.id}`); }); undoS.push(a); drawInk(a.p); scheduleSave(); }
+function splitSwap(a, out, back) { const arr = doc.strokes[a.p] ||= []; for (const s of out) { const i = arr.indexOf(s); if (i >= 0) arr.splice(i, 1); emit(`s:${a.p}:${s.id}`); } for (const s of back) { arr.push(s); emit(`s:${a.p}:${s.id}`); } drawInk(a.p); scheduleSave(); }
+function undo() { clearInkSel(); const a = undoS.pop(); if (!a) return; if (a.t === "split") { splitSwap(a, a.added, a.removed); redoS.push(a); return; } if (a.t === "edit") { Studio.undoEdit(a, "before"); redoS.push(a); return; } if (a.t === "move") { applyMove(a, "before"); redoS.push(a); return; } const arr = doc.strokes[a.p] ||= []; if (a.t === "add") { const i = arr.indexOf(a.s); if (i >= 0) arr.splice(i, 1); emit(`s:${a.p}:${a.s.id}`); } else { arr.push(...a.list); a.list.forEach(s => emit(`s:${a.p}:${s.id}`)); } redoS.push(a); drawInk(a.p); scheduleSave(); }
+function redo() { clearInkSel(); const a = redoS.pop(); if (!a) return; if (a.t === "split") { splitSwap(a, a.removed, a.added); undoS.push(a); return; } if (a.t === "edit") { Studio.undoEdit(a, "after"); undoS.push(a); return; } if (a.t === "move") { applyMove(a, "after"); undoS.push(a); return; } const arr = doc.strokes[a.p] ||= []; if (a.t === "add") { arr.push(a.s); emit(`s:${a.p}:${a.s.id}`); } else a.list.forEach(s => { const i = arr.indexOf(s); if (i >= 0) arr.splice(i, 1); emit(`s:${a.p}:${s.id}`); }); undoS.push(a); drawInk(a.p); scheduleSave(); }
 $("#undo").onclick = undo; $("#redo").onclick = redo;
 
 // ---------------- Select tool: box drawings, then drag them anywhere (even to another page) ----------------
@@ -1760,15 +1770,18 @@ function placeInkSel() {
   let el = $(".selbox");
   if (!el) {
     el = document.createElement("div"); el.className = "selbox";
-    const del = document.createElement("button"); del.type = "button"; del.className = "seldel"; del.textContent = "Delete"; del.title = "Delete the selected drawing (Delete key)";
-    del.addEventListener("pointerdown", e => e.stopPropagation()); del.onclick = e => { e.stopPropagation(); deleteInkSel(); };
-    el.appendChild(del);
+    // one small bar of actions above the selection (below it when there's no room above)
+    const bar = document.createElement("div"); bar.className = "selbar"; bar.addEventListener("pointerdown", e => e.stopPropagation());
     // plotted points selected: draw the line (or curve) of best fit through them
     for (const [k, label] of [["line", "Best-fit line"], ["curve", "Best-fit curve"]]) {
       const b = document.createElement("button"); b.type = "button"; b.className = "seldel selfit " + k; b.textContent = label; b.title = "Draw the " + label.toLowerCase() + " through the selected crosses or dots";
-      b.addEventListener("pointerdown", e => e.stopPropagation()); b.onclick = e => { e.stopPropagation(); Geo.bestFit(k); };
-      el.appendChild(b);
+      b.onclick = e => { e.stopPropagation(); Geo.bestFit(k); };
+      bar.appendChild(b);
     }
+    const del = document.createElement("button"); del.type = "button"; del.className = "seldel"; del.title = "Delete the selected drawing (Delete key)"; del.setAttribute("aria-label", "Delete");
+    del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h15"/><path d="M9.5 6.5V4.5h5v2"/><path d="M6.5 6.5l1 13h9l1-13"/></svg><span>Delete</span>';
+    del.onclick = e => { e.stopPropagation(); deleteInkSel(); };
+    bar.appendChild(del); el.appendChild(bar);
     for (const c of ["nw", "ne", "sw", "se"]) {
       const h = document.createElement("div"); h.className = "selh " + c; h.dataset.c = c; h.title = "Drag to resize the drawing";
       h.addEventListener("pointerdown", e => selScaleDown(e, c)); el.appendChild(h);
@@ -1779,6 +1792,10 @@ function placeInkSel() {
   el.style.width = (b.x1 - b.x0 + SEL_PAD * 2) * zoom + "px"; el.style.height = (b.y1 - b.y0 + SEL_PAD * 2) * zoom + "px";
   el.style.display = "";
   el.classList.toggle("imgonly", list.every(s => s.t === "img"));
+  // best fit only makes sense for plotted points: several small marks (crosses or dots)
+  const small = list.filter(s => { const q = strokesBox(inkSel.p, [s]); return q && q.x1 - q.x0 < 14 && q.y1 - q.y0 < 14; }).length;
+  el.classList.toggle("points", list.length >= 3 && small >= list.length * 0.7);
+  el.classList.toggle("below", b.y0 * zoom < 54);
 }
 function inSelBox(p, q, slack) { const b = inkSel && inkSel.p === p && inkSel.box; return !!b && q[0] >= b.x0 - SEL_PAD - slack && q[0] <= b.x1 + SEL_PAD + slack && q[1] >= b.y0 - SEL_PAD - slack && q[1] <= b.y1 + SEL_PAD + slack; }
 function deleteInkSel() {
@@ -2110,8 +2127,9 @@ function pageChanged(p) { emit("page:" + p); scheduleSave(); }
 // ---------------- replacing a page with a page from another PDF ----------------
 async function loadPdfBytes(bytes, hash) {
   doc.bytes = bytes; doc.pdf = hash;
-  if (pdf) pdf.destroy();
+  const old = pdf;
   pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)), isEvalSupported: false }).promise;
+  if (old) setTimeout(() => { try { old.destroy(); } catch (e) {} }, 8000);    // drawing still under way may be using the old one
 }
 // another device replaced a page: fetch the paper's new PDF
 async function fetchReplacedPdf() {
@@ -2353,6 +2371,7 @@ function wrapText(text, font, size, width, indent) {
 }
 // marked: also draw the marking layer (Marks → Export marked PDF). opts.bytes: hand the PDF back instead of downloading it
 async function exportPDF(marked, opts) {
+  if (window.Studio && Studio.pagesReady) await Studio.pagesReady();      // a page change still finishing in the background
   marked = marked === true; const wantBytes = !!(opts && opts.bytes);
   const btn = $("#exportBtn"); btn.disabled = true;
   try {
@@ -2529,7 +2548,7 @@ window.addEventListener("beforeunload", e => {
 // ---------------- flags: mark an answer space to come back to ----------------
 let flagFor = null;   // {p, r} of the focused answer space
 function showFlagFloat(p, r) { flagFor = { p, r }; placeFlagFloat(); }
-function hideFlagFloat() { flagFor = null; const b = $("#flagFloat"); if (b) b.hidden = true; const c = $("#codeFloat"); if (c) c.hidden = true; }
+function hideFlagFloat() { if (window.Studio && Studio.ctx) Studio.ctx(false); flagFor = null; const b = $("#flagFloat"); if (b) b.hidden = true; const c = $("#codeFloat"); if (c) c.hidden = true; }
 function placeFlagFloat() {
   const b = $("#flagFloat"); if (!flagFor || !b) return;
   const { p, r } = flagFor, v = views[p]; if (!v) return;
@@ -2542,6 +2561,9 @@ function placeFlagFloat() {
   // margin on screen, just above the box's right-hand end)
   const ta = r._el, pgR = v.el.getBoundingClientRect(), hostR = $("#pages").getBoundingClientRect();
   const margin = hostR.right - pgR.right >= 46, c0 = $("#codeFloat"), two = c0 && r.kind !== "cell";
+  // no margin on screen: they go in the toolbar instead, never over the paper
+  if (!margin) { b.hidden = true; if (c0) c0.hidden = true; if (window.Studio && Studio.ctx) Studio.ctx(true, on, !!r.code, two); return; }
+  if (window.Studio && Studio.ctx) Studio.ctx(false);
   b.classList.toggle("inmargin", margin); if (c0) c0.classList.toggle("inmargin", margin);
   b.textContent = margin ? "⚑" : on ? "⚑ Flagged" : "⚑ Flag"; b.setAttribute("aria-label", on ? "Remove the flag" : "Flag this answer");
   if (margin) { b.style.left = (v.el.offsetWidth + 8) + "px"; b.style.top = (ta.offsetTop + ta.offsetHeight / 2 - (two ? 38 : 17)) + "px"; }
