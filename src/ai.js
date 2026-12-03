@@ -235,7 +235,11 @@ export async function mark(env, settings, b) {
 // ---- the chat on a marked paper ----
 export async function chat(env, settings, b) {
   const ctx = String(b.context || "").slice(0, 120000);
-  const system = b.mode === "help"
+  const system = b.mode === "agent"
+    // Agent mode: the student lets the AI write into the paper's answer spaces. It answers with JSON: a short reply
+    // and a list of things to write; TypePDF puts them in the boxes (each can be undone)
+    ? `You are TypePDF's answer assistant in AGENT mode: a student is working through an exam paper and has let you write into its answer spaces. Do what they ask: write their dictated answer, tidy their working, fill in a model answer when they ask for one, or answer a question for them if that is what they ask. Use the exam board's language, set out as a student would write it in the space, in plain text with Unicode maths (×, ÷, ², ³, √, θ, π, ⁻¹, subscripts like H₂O). Keep to the size of the space (about 10 words per printed line).\n\nThe context lists the answer spaces with ids (S1, S2, …): those ON SCREEN NOW first (use these unless the student clearly means another question), then NEARBY PAGES, then a short list of the rest. Reply with ONLY a JSON object, no other text:\n{"reply": "one or two friendly sentences saying what you did (or asking what they meant)", "actions": [ ... ]}\nEach action is one of:\n{"do": "write", "space": "S3", "text": "…"} (replaces what is in that space)\n{"do": "append", "space": "S3", "text": "…"} (adds a new line after what is there)\n{"do": "new", "question": "4(b)", "text": "…"} (makes a new answer box under that question, only when it has no space at all)\nOnly use ids from the context. If they only asked a question and want no writing, give "actions": []. Never change a space they didn't ask about.`
+    : b.mode === "help"
     // Ask while working: the question the student is on, plus an index of the whole paper (and search results for
     // the words in their question) so "which page is the electric fields question on?" can be answered
     ? `You are a friendly, precise study helper inside TypePDF, where a student is working through an exam paper right now. Help with what they ask: explain ideas, give hints, check their working, or find things in the paper. For a question they're answering, give a hint or the next step first rather than the full answer, unless they ask for the answer. When you mention where something is, say "page N" (and the question number), so they can tap it to go there. Be concise (a few sentences or short steps), use the exam board's language, plain text, simple maths notation.\n\n${ctx}`
@@ -244,10 +248,11 @@ export async function chat(env, settings, b) {
   if (!msgs.length || msgs[msgs.length - 1].role !== "user") throw err(400, "Ask a question first.");
   // a picture of what's on screen (the question, a diagram, their handwriting) goes with the latest question
   if (typeof b.image === "string" && /^[A-Za-z0-9+/=]+$/.test(b.image.slice(0, 200)) && b.image.length < 1400000) msgs[msgs.length - 1].images = [{ mime: "image/jpeg", data: b.image }];
-  try { return await run(env, settings, system, msgs, { maxTokens: 1500, deadline: Date.now() + 90000 }); }
+  const maxTokens = b.mode === "agent" ? 2500 : 1500;
+  try { return await run(env, settings, system, msgs, { maxTokens, deadline: Date.now() + 90000 }); }
   catch (e) {
     if (!msgs[msgs.length - 1].images) throw e;
     delete msgs[msgs.length - 1].images;                 // no provider up that takes images: ask without the picture
-    return run(env, settings, system, msgs, { maxTokens: 1500, deadline: Date.now() + 60000 });
+    return run(env, settings, system, msgs, { maxTokens, deadline: Date.now() + 60000 });
   }
 }

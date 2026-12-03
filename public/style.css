@@ -748,10 +748,10 @@ button.pageind:hover{background:rgba(20,26,24,.95)}
 .page .rubber.editbox{border:1.5px solid #5b4cff;background:rgba(91,76,255,.10);border-radius:3px}
 .page .rubber.areasearch{border:2px dashed #14c296;background:rgba(20,194,150,.10);border-radius:4px}
 .page .tedit{position:absolute;z-index:4;white-space:pre;pointer-events:none;isolation:isolate;padding-right:2px}
-.page .tedit::before{content:"";position:absolute;inset:0 -1px;background:var(--bg);z-index:-1}
-.page .tedit .tcover{position:absolute;background:var(--bg);z-index:-1}
-.editing-text .page .tedit{pointer-events:auto;cursor:text;outline:1.5px dashed rgba(91,76,255,.55);outline-offset:1px;border-radius:1px}
-.editing-text .page .tedit:hover{outline-style:solid}
+.page .tedit::before{content:"";position:absolute;inset:0 -1px;background:var(--tbg,#fff);z-index:-1}
+.page .tedit .tcover{position:absolute;background:var(--tbg,#fff);z-index:-1}
+.editing-text .page .tedit{pointer-events:auto;cursor:text;border-radius:2px;box-shadow:0 1.5px 0 -0.5px rgba(91,76,255,.35);transition:box-shadow .15s}
+.editing-text .page .tedit:hover{box-shadow:0 0 0 1.5px rgba(91,76,255,.5),0 0 0 4px rgba(91,76,255,.10)}
 .page .twhover{position:absolute;z-index:3;pointer-events:none;background:rgba(91,76,255,.12);border-radius:3px;box-shadow:0 0 0 1px rgba(91,76,255,.45)}
 .page .teditor{position:absolute;z-index:12;display:grid;gap:6px;justify-items:start}
 .page .teditor .tcover{position:absolute;z-index:-1}
@@ -904,3 +904,58 @@ button.pageind:hover{background:rgba(20,26,24,.95)}
 /* the tick tool's icon is green */
 .tools .tool:not(.on) .tickico{stroke:#1e8a3c}
 .page.tool-tick canvas.ink{cursor:copy}
+
+/* a page that's just been added slides into place */
+.page.pagein{animation:pagein .55s cubic-bezier(.22,1,.36,1) both}
+@keyframes pagein{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+
+/* shapes picker */
+.shapepop{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;width:300px;padding:8px}
+.shapepop button{display:grid!important;justify-items:center;gap:4px;padding:8px 4px!important;min-height:0!important;background:none!important;font-size:12px!important;font-weight:550}
+.shapepop button:hover{background:var(--hover)!important}
+.shapepop button.on{background:var(--primary-soft)!important;color:var(--primary)}
+.shapepop button svg{width:24px!important;height:24px!important}
+.shapepop small{grid-column:1/-1;font-size:11.5px;color:var(--muted);padding:2px 4px 0;line-height:1.35}
+.page.tool-shape canvas.ink{cursor:crosshair}
+
+/* the selection's actions: one tidy glass bar above it */
+.page .selbox .selbar{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-10px);display:flex;gap:2px;padding:3px;border-radius:12px;pointer-events:auto;white-space:nowrap;z-index:2;
+  background:var(--glass-strong);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);border:1px solid var(--glass-edge);box-shadow:var(--shadow-2);animation:popin .16s var(--ease)}
+.page .selbox.below .selbar{bottom:auto;top:100%;transform:translate(-50%,10px)}
+.page .selbox .selbar .seldel{position:static!important;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 10px!important;border:0!important;border-radius:9px!important;background:none!important;box-shadow:none!important;
+  color:var(--fg)!important;font:600 12.5px var(--ui)!important;cursor:pointer;transition:background .15s}
+.page .selbox .selbar .seldel:hover{background:var(--hover)!important}
+.page .selbox .selbar .seldel svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.page .selbox .selbar .seldel:not(.selfit){color:var(--danger)!important}
+.page .selbox .selbar .seldel:not(.selfit):hover{background:color-mix(in srgb,var(--danger) 12%,transparent)!important}
+.page .selbox .selbar .selfit{display:none}
+.page .selbox.points .selbar .selfit{display:inline-flex}
+.page .selbox.points .selbar .selfit.curve{border-right:1px solid var(--line)!important;border-radius:9px 0 0 9px!important;margin-right:2px}
+.page .selbox{background:rgba(91,76,255,.03)!important}
+
+/* eraser picker */
+.erasepop{width:270px;padding:6px;gap:2px}
+.erasepop button{justify-content:flex-start!important;gap:12px!important;padding:8px 10px!important;background:none!important;text-align:left;white-space:normal!important;min-height:52px!important}
+.erasepop button:hover{background:var(--hover)!important}
+.erasepop button.on{background:var(--primary-soft)!important;color:var(--primary)}
+.erasepop button span{display:grid;gap:1px}
+.erasepop button b{font-size:13.5px}
+.erasepop button small{font-size:12px;font-weight:450;color:var(--muted)}
+.erasepop svg{width:22px!important;height:22px!important}
+.erasepop .ehint{font-size:11.5px;color:var(--muted);padding:2px 10px 4px}
+
+/* Flag / Code in the toolbar while you type (when there's no margin beside the page) */
+.ctxgrp{gap:5px;padding-left:8px;margin-left:2px;border-left:1px solid var(--line);animation:popin .2s var(--ease)}
+.ctxgrp .tb{width:auto!important;padding:0 10px!important;background:color-mix(in srgb,var(--fg) 5%,transparent)}
+.ctxgrp .lbl{display:inline!important}
+#ctxFlag.on{color:#c46a00;background:color-mix(in srgb,#e07a1f 14%,transparent)}
+#ctxCode .codeico{font:700 12px "PaperMono",ui-monospace,monospace}
+#ctxCode.on{color:#2b5875;background:color-mix(in srgb,#3d6f8f 14%,transparent)}
+/* Ask: chat / agent */
+.askhead{gap:8px!important}
+.askmode{display:inline-flex;margin-left:4px}
+.askmode button{min-height:28px!important;min-width:0!important;padding:0 10px!important;font-size:12.5px!important;background:none!important}
+.askmode button.on{background:var(--surface)!important;color:var(--fg);box-shadow:var(--shadow-1)}
+.askmode button[data-mode=agent].on{background:var(--grad)!important;color:#fff}
+.mkmsg .agentdone{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:var(--muted)}
+.mkmsg .agentdone button{min-height:26px!important;padding:0 10px!important;font-size:12px!important;border-radius:8px!important}

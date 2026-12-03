@@ -16,6 +16,7 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"] });
   const pg = await ctx.newPage();
   const errs = []; pg.on("pageerror", e => { errs.push(e.message); if (process.env.DBG) console.log(e.stack.split("\n").slice(0, 8).join("\n")); });
+  if (process.env.DBG) pg.on("console", m => { if (m.type() === "error" && !/404/.test(m.text())) console.log("console:", m.text()); });
   pg.on("dialog", d => d.accept());
   await pg.goto(URL_);
   await pg.setInputFiles("#file", PDF);
@@ -132,6 +133,46 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   ok(await pg.evaluate(() => !(doc.strokes[0] || []).some(s => s.c === "#14873a")), "ticks undo like any ink");
   await pg.evaluate(() => { doc.font = { key: "clear", auto: false }; });
   await pg.keyboard.press("t");
+
+  console.log("Shapes");
+  await pg.keyboard.press("u"); await pg.keyboard.press("Escape");
+  const sp = await pg.evaluate(() => { const r = views[0].el.getBoundingClientRect(); return { x: r.left, y: r.top, z: zoom }; });
+  const n0s = await pg.evaluate(() => (doc.strokes[0] || []).length);
+  await pg.mouse.move(sp.x + 100 * sp.z, sp.y + 300 * sp.z); await pg.mouse.down(); await pg.mouse.move(sp.x + 150 * sp.z, sp.y + 346 * sp.z, { steps: 6 });
+  const lab = await pg.evaluate(() => (document.querySelector(".geotag:not([hidden])") || {}).textContent || "");
+  await pg.mouse.up();
+  const sq = await pg.evaluate(() => { const s = doc.strokes[0][doc.strokes[0].length - 1]; const xs = s.pts.map(q => q[0]), ys = s.pts.map(q => q[1]); return { n: s.pts.length, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), sh: !!s.sh }; });
+  ok(/square ✓/.test(lab) && Math.abs(sq.w - sq.h) < 0.01 && sq.sh, "a nearly-square rectangle snaps to a square (and says so)", { lab, sq });
+  ok(await pg.evaluate(n => doc.strokes[0].length === n + 1, n0s), "and it's added as one stroke");
+  await pg.keyboard.press("Control+z");
+  await pg.keyboard.press("t");
+
+  console.log("Erasers");
+  await pg.keyboard.press("p");
+  const ep = await pg.evaluate(() => { const r = views[0].el.getBoundingClientRect(); return { x: r.left, y: r.top, z: zoom }; });
+  await pg.mouse.move(ep.x + 80 * ep.z, ep.y + 330 * ep.z); await pg.mouse.down(); await pg.mouse.move(ep.x + 300 * ep.z, ep.y + 330 * ep.z, { steps: 10 }); await pg.mouse.up();
+  const before0 = await pg.evaluate(() => doc.strokes[0].length);
+  await pg.keyboard.press("e"); await pg.evaluate(() => Studio.setEraseMode("area"));
+  await pg.mouse.move(ep.x + 190 * ep.z, ep.y + 320 * ep.z); await pg.mouse.down(); await pg.mouse.move(ep.x + 190 * ep.z, ep.y + 340 * ep.z, { steps: 4 }); await pg.mouse.up();
+  const after0 = await pg.evaluate(() => doc.strokes[0].length);
+  ok(after0 === before0 + 1, "the precise eraser cuts a line in two, rubbing out only what it touched", { before0, after0 });
+  await pg.keyboard.press("Control+z");
+  ok(await pg.evaluate(n => doc.strokes[0].length === n, before0), "undo puts the whole line back in one step");
+  await pg.keyboard.press("e"); await pg.keyboard.press("e");
+  ok(await pg.evaluate(() => Studio.eraseMode === "stroke"), "pressing E again switches to the stroke eraser");
+  await pg.mouse.move(ep.x + 190 * ep.z, ep.y + 320 * ep.z); await pg.mouse.down(); await pg.mouse.move(ep.x + 190 * ep.z, ep.y + 340 * ep.z, { steps: 4 }); await pg.mouse.up();
+  ok(await pg.evaluate(n => doc.strokes[0].length === n - 1, before0), "which rubs out the whole line");
+  await pg.keyboard.press("t");
+
+  console.log("Ask: agent mode");
+  const ag = await pg.evaluate(async () => {
+    const r = doc.pages[1].regions.find(r => r.kind === "lines"); scrollToShow(1, r); await new Promise(f => setTimeout(f, 1100));
+    const sp = Ask.spacesList(); const id = Object.keys(sp.map).find(k => sp.map[k].r === r);
+    const msg = { role: "assistant", text: "" };
+    await Ask.agentApply(msg, JSON.stringify({ reply: "I've written it in.", actions: [{ do: "write", space: id, text: "F = ma, so force is proportional to acceleration." }] }), sp.map);
+    return { onScreen: sp.text.split("ANSWER SPACES ON NEARBY")[0].includes(id + ":"), text: doc.text[r.id], reply: msg.text, undo: (msg.undo || []).length };
+  });
+  ok(ag.onScreen && ag.text === "F = ma, so force is proportional to acceleration." && ag.reply === "I've written it in." && ag.undo === 1, "the agent writes into the box on screen, and it can be undone", ag);
 
   console.log("Text tool: double-click and drag to search an area");
   await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(300);
