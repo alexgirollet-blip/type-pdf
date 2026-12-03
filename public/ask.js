@@ -100,7 +100,13 @@ const Ask = window.Ask = (() => {
     const data = c.toDataURL("image/jpeg", 0.6).split(",")[1]; c.width = 0;
     return data;
   }
-  let mode = (() => { try { return localStorage.getItem("askMode") === "agent" ? "agent" : "chat"; } catch (e) { return "chat"; } })();
+  let target = null;              // the answer space it's about (from the ✨ beside a box): its region id
+  const targetOf = () => { if (!target) return null; const r = findRegion(target), p = r ? pageOfRegion(r) : -1; return p >= 0 ? { p, r } : null; };
+  let mode = (() => { try { return localStorage.getItem("askMode") === "chat" ? "chat" : "agent"; } catch (e) { return "agent"; } })();
+  // the answer space you were last typing in (opening Ask moves the cursor away, but "put it here" means that one)
+  let lastBox = null;
+  document.addEventListener("focusin", e => { const t = e.target; if (t && t.classList && t.classList.contains("ans") && t.dataset.rid) lastBox = { id: t.dataset.rid, at: Date.now() }; });
+  const lastOf = () => { if (!lastBox || Date.now() - lastBox.at > 15 * 60e3) return null; const r = findRegion(lastBox.id), p = r ? pageOfRegion(r) : -1; return p >= 0 ? { p, r } : null; };
   function spacesList() {
     const host = $("#pages"), cur = currentPage(), map = {}, idx = labelIndex();
     const top = host.scrollTop, bottom = top + host.clientHeight;
@@ -110,8 +116,10 @@ const Ask = window.Ask = (() => {
       const id = "S" + (++n); map[id] = { p, r };
       const lab = qName(labelAt(idx, p, r.y0 + 6)), t = (doc.text[r.id] || "").replace(/[\u2061\u2063]/g, "");
       const size = r.kind === "lines" ? `${(r.ys || []).length || 1} printed line${(r.ys || []).length === 1 ? "" : "s"}` : r.kind === "cell" ? "a table cell" : "a box";
-      const full = `${id}: ${lab}, page ${p + 1}, ${size}. Now: ${t.trim() ? JSON.stringify(t.slice(0, 400)) : "(empty)"}`;
-      if (onScreen(p, r)) rows.now.push(full);
+      const picked = target === r.id, last = !target && lastBox && lastBox.id === r.id;
+      const full = `${id}: ${lab}, page ${p + 1}, ${size}. Now: ${t.trim() ? JSON.stringify(t.slice(0, 400)) : "(empty)"}${picked ? "   ← THE ONE THEY PICKED: work in this space" : last ? "   ← the one they were last typing in" : ""}`;
+      if (picked || last) rows.now.unshift(full);
+      else if (onScreen(p, r)) rows.now.push(full);
       else if (Math.abs(p - cur) <= 2) rows.near.push(full);
       else rows.far.push(`${id}: ${lab}, page ${p + 1}${t.trim() ? " (has writing)" : ""}`);
     }));
@@ -123,22 +131,46 @@ const Ask = window.Ask = (() => {
     ].filter(Boolean).join("\n\n") };
   }
   function context(text) {
-    const H = here(), Q = questionAt(H.p, H.y);
+    const T = targetOf();
+    const H = T ? { p: T.p, y: T.r.y0 + 2 } : here(), Q = questionAt(H.p, H.y);
     return [
       `Paper: ${doc.name} (${doc.pages.length} pages)`,
       `WHERE THE STUDENT IS NOW: page ${H.p + 1}${Q.label ? ", " + qName(Q.label) : ""}.`,
       Q.label ? `The question they're on (as printed):\n${printedBetween(Q)}` : `What's printed around there:\n${printedBetween({ p0: H.p, y0: H.y - 150, p1: H.p, y1: H.y + 300 })}`,
       `What they've written for it so far:\n${answersBetween(Q.label ? Q : { p0: H.p, y0: 0, p1: H.p, y1: Infinity }) || "(nothing yet)"}`,
+      T ? `THEY'RE ASKING ABOUT ONE ANSWER SPACE IN PARTICULAR (${qName(labelAt(labelIndex(), T.p, T.r.y0 + 6))}, page ${T.p + 1}). What's in it now:\n${(doc.text[T.r.id] || "").replace(/[\u2061\u2063]/g, "").trim() || "(empty)"}` : "",
       `THE WHOLE PAPER (each question, its page, and its opening words):\n${paperIndex()}`,
       (() => { const s = searchFor(text); return s ? `WHERE THE WORDS OF THEIR MESSAGE APPEAR IN THE PAPER (best matches first):\n${s}` : ""; })(),
     ].filter(Boolean).join("\n\n");
   }
 
   // ---- the panel ----
+  // LaTeX the AI sends anyway → plain Unicode maths; **bold**, *italic*, `code`, "- " lists → shown as such
+  const SUPM = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "−": "⁻", "(": "⁽", ")": "⁾", "n": "ⁿ", "i": "ⁱ", "x": "ˣ", "y": "ʸ" };
+  const SUBM = { "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉", "+": "₊", "-": "₋", "(": "₍", ")": "₎", "a": "ₐ", "e": "ₑ", "o": "ₒ", "x": "ₓ", "m": "ₘ", "n": "ₙ", "p": "ₚ", "s": "ₛ", "t": "ₜ", "i": "ᵢ", "r": "ᵣ", "v": "ᵥ", "k": "ₖ", "l": "ₗ", "h": "ₕ" };
+  const CMDS = { Omega: "Ω", omega: "ω", mu: "μ", pi: "π", theta: "θ", lambda: "λ", Delta: "Δ", delta: "δ", times: "×", cdot: "·", div: "÷", pm: "±", approx: "≈", leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠", infty: "∞", rightarrow: "→", to: "→", leftarrow: "←", propto: "∝", sigma: "σ", Sigma: "Σ", rho: "ρ", alpha: "α", beta: "β", gamma: "γ", epsilon: "ε", varepsilon: "ε", phi: "φ", Phi: "Φ", tau: "τ", eta: "η", nu: "ν", circ: "°", degree: "°", prime: "′", ldots: "…", dots: "…", therefore: "∴", sqrt: "√", partial: "∂", hbar: "ħ" };
+  function unLatex(s) {
+    s = String(s);
+    if (!/[\\$]/.test(s)) return s;
+    const scr = (t, map) => [...t].every(c => map[c]) ? [...t].map(c => map[c]).join("") : null;
+    let prev; do {
+      prev = s;
+      s = s.replace(/\\(?:text|mathrm|mathit|mathbf|operatorname|textrm)\s*\{([^{}]*)\}/g, "$1")
+        .replace(/\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (m, a, b) => `${/^[\w.]+$/.test(a) ? a : "(" + a + ")"}/${/^[\w.]+$/.test(b) ? b : "(" + b + ")"}`)
+        .replace(/\\sqrt\s*\{([^{}]*)\}/g, (m, a) => `√${/^[\w.]+$/.test(a) ? a : "(" + a + ")"}`)
+        .replace(/\^\{([^{}]*)\}/g, (m, a) => scr(a.replace(/\s/g, ""), SUPM) ?? `^(${a})`)
+        .replace(/_\{([^{}]*)\}/g, (m, a) => scr(a.replace(/\s/g, ""), SUBM) ?? `_(${a})`);
+    } while (s !== prev);
+    return s.replace(/\\left|\\right/g, "").replace(/\\([A-Za-z]+)/g, (m, c) => CMDS[c] ?? m.slice(1))
+      .replace(/\^([0-9+\-−n])/g, (m, a) => SUPM[a]).replace(/_([0-9a-z])(?![a-z])/g, (m, a) => SUBM[a] || m)
+      .replace(/\\%/g, "%").replace(/\\[,;: ]/g, " ").replace(/\\\\/g, "\n").replace(/\$\$?/g, "").replace(/\\([{}_&#])/g, "$1");
+  }
+  const plainText = s => unLatex(s).replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1$2").replace(/`([^`]+)`/g, "$1").replace(/^#+\s*/gm, "").trim();
+  const richText = s => link(html(unLatex(s))).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<i>$2</i>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/^\s*[-•]\s+/gm, "• ").replace(/^#+\s*/gm, "").replace(/\n/g, "<br>");
   function render() {
     const box = $("#askLog"); if (!box || !doc) return;
     const list = chats.get(doc.id) || [];
-    box.innerHTML = list.length ? list.map((m, i) => `<div class="mkmsg ${m.role}">${link(html(m.text)).replace(/\n/g, "<br>")}${m.done ? `<div class="agentdone">✍️ ${html(m.done)}${m.undo && m.undo.length ? ` <button type="button" data-undo="${i}">${m.undone ? "Redo" : "Undo"}</button>` : ""}</div>` : ""}${m.by ? `<small>${html(m.by)}</small>` : ""}</div>`).join("")
+    box.innerHTML = list.length ? list.map((m, i) => m.thinking ? `<div class="mkmsg assistant thinking" aria-label="Thinking"><i></i><i></i><i></i></div>` : `<div class="mkmsg ${m.role}">${m.role === "assistant" ? richText(m.text) : link(html(m.text)).replace(/\n/g, "<br>")}${m.role === "assistant" && !m.done && m.text && m.text !== "…" && (targetOf() || lastOf()) ? `<div class="agentdone"><button type="button" data-put="${i}" title="Put this answer in the box you were working in (you can undo it)">✍️ Put in box</button></div>` : ""}${m.done ? `<div class="agentdone">✍️ ${html(m.done)}${m.undo && m.undo.length ? ` <button type="button" data-undo="${i}">${m.undone ? "Redo" : "Undo"}</button>` : ""}</div>` : ""}${m.by ? `<small>${html(m.by)}</small>` : ""}</div>`).join("")
       : `<p class="note">Ask while you work: "give me a hint for this one", "is my answer right so far?", "what does 'specific heat capacity' mean?", "which page is the electric fields question on?". The question you're on (and a picture of it) goes with what you ask.</p>`;
     box.scrollTop = box.scrollHeight;
   }
@@ -156,21 +188,38 @@ const Ask = window.Ask = (() => {
       ctx = context(text);
       if ($("#askPic").checked) { const H = here(), Q = questionAt(H.p, H.y); image = await picture(Q.label ? Q : { p0: H.p, y0: Math.max(0, H.y - 150), p1: H.p, y1: H.y + 350 }).catch(() => null); }
     } catch (e) { console.warn(e); ctx = ctx || `Paper: ${doc.name}`; }
-    list.push({ role: "user", text }); const pending = { role: "assistant", text: "…" }; list.push(pending); render();
+    list.push({ role: "user", text }); const pending = { role: "assistant", text: "…", thinking: true }; list.push(pending); render();
     try {
       let spaces = null;
       if (mode === "agent") { spaces = spacesList(); ctx = `${ctx}\n\n${spaces.text}`; }
       const r = await Sync.api("/api/ai/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: mode === "agent" ? "agent" : "help", context: ctx, image, messages: list.filter(m => m !== pending).map(m => ({ role: m.role, text: m.text })) }) });
       const j = await r.json().catch(() => ({}));
       pending.text = j.text || j.error || (r.status === 429 ? "That's today's limit. Try again tomorrow." : "No answer just now."); pending.by = j.provider || "";
+      pending.thinking = false;
       if (spaces && j.text) await agentApply(pending, j.text, spaces.map);
     } catch (e) { pending.text = e.message || "No answer just now."; }
+    pending.thinking = false;
     render();
   }
   // the agent's answer: {"reply", "actions": [{do: write|append|new, space, question, text}]}
   function parseAgent(t) {
-    const m = String(t).match(/\{[\s\S]*\}/); if (!m) return null;
-    try { const o = JSON.parse(m[0]); return o && typeof o === "object" ? o : null; } catch (e) { return null; }
+    t = String(t).replace(/\r/g, "");
+    // 1. the plain block format: REPLY: … / WRITE S3: … END / APPEND S3: … END / NEW 4(b): … END
+    const blocks = [...t.matchAll(/^\s*(?:\*\*)?(WRITE|APPEND|NEW)\s+(?:IN\s+|TO\s+|SPACE\s+)?([^:\n*]+?)\s*(?:\*\*)?:[ \t]*\n?([\s\S]*?)(?:^\s*END\b.*$|(?=^\s*(?:\*\*)?(?:WRITE|APPEND|NEW)\s+[^:\n]+:)|$(?![\s\S]))/gim)];
+    if (blocks.length) {
+      const rep = (t.match(/^\s*REPLY:\s*([\s\S]*?)(?=^\s*(?:\*\*)?(?:WRITE|APPEND|NEW)\s+[^:\n]+:)/im) || [])[1];
+      return { reply: (rep || "").trim(), actions: blocks.map(b => { const kind = b[1].toLowerCase(), who = b[2].trim(); return kind === "new" ? { do: "new", question: who, text: b[3].trim() } : { do: kind, space: (who.match(/S\d+/i) || [who])[0].toUpperCase(), text: b[3].replace(/\s+$/, "") }; }) };
+    }
+    // 2. JSON (in a code fence or not; raw line breaks inside strings repaired; trailing commas dropped)
+    const m = t.match(/\{[\s\S]*\}/);
+    if (m) {
+      for (const cand of [m[0], m[0].replace(/,\s*([}\]])/g, "$1").replace(/"(?:[^"\\]|\\.)*"/g, q => q.replace(/\n/g, "\\n").replace(/\t/g, "\\t"))]) {
+        try { const o = JSON.parse(cand); if (o && typeof o === "object") return o; } catch (e) {}
+      }
+    }
+    // 3. just a reply
+    const rep = t.match(/^\s*REPLY:\s*([\s\S]*)$/i);
+    return rep ? { reply: rep[1].trim(), actions: [] } : null;
   }
   async function agentApply(msg, raw, map) {
     const o = parseAgent(raw);
@@ -183,9 +232,11 @@ const Ask = window.Ask = (() => {
       ta.value = val; ta.dispatchEvent(new Event("input", { bubbles: true })); changed.push([p, r]); return true;
     };
     for (const a of (Array.isArray(o.actions) ? o.actions : []).slice(0, 16)) {
-      const text = String(a.text || "").replace(/\r/g, "").slice(0, 4000); if (!text.trim()) continue;
+      const text = plainText(String(a.text || "").replace(/\r/g, "")).slice(0, 4000); if (!text.trim()) continue;
       if (a.do === "write" || a.do === "append") {
-        const t = map[a.space]; if (!t) continue;
+        let t = map[String(a.space || "").toUpperCase()];
+        if (!t && /^(this|here|it|current|picked)$/i.test(String(a.space || "").trim())) t = targetOf() || lastOf();
+        if (!t) continue;
         const cur = doc.text[t.r.id] || "";
         put(t.p, t.r, a.do === "append" && cur.trim() ? cur.replace(/\s+$/, "") + "\n" + text : text);
       } else if (a.do === "new") {
@@ -205,6 +256,15 @@ const Ask = window.Ask = (() => {
       const [p, r] = changed[0]; if (!views[p] || !views[p].visible) scrollToShow(p, r);
     } else if ((o.actions || []).length) msg.done = "Nothing could be written (the spaces it named weren't found).";
   }
+  function putReply(i) {
+    const m = (chats.get(doc.id) || [])[i], T = targetOf() || lastOf(); if (!m || !T) return;
+    const ta = elFor(T.r); if (!ta) return;
+    const text = plainText(m.text), before = doc.text[T.r.id] || "", after = before.trim() ? before.replace(/\s+$/, "") + "\n" + text : text;
+    ta.value = after; ta.dispatchEvent(new Event("input", { bubbles: true }));
+    m.undo = [{ id: T.r.id, before, after }]; m.done = "Put in the box."; flashRegions([[T.p, T.r]]);
+    if (!views[T.p] || !views[T.p].visible) scrollToShow(T.p, T.r);
+    render();
+  }
   function undoAgent(i) {
     const m = (chats.get(doc.id) || [])[i]; if (!m || !m.undo) return;
     const back = !m.undone;
@@ -214,19 +274,60 @@ const Ask = window.Ask = (() => {
   function setMode(m) {
     mode = m === "agent" ? "agent" : "chat"; try { localStorage.setItem("askMode", mode); } catch (e) {}
     $$("#askPop .askmode button").forEach(b => { b.classList.toggle("on", b.dataset.mode === mode); b.setAttribute("aria-checked", b.dataset.mode === mode); });
+    where();
     $("#askIn").placeholder = mode === "agent" ? "Tell it what to write, e.g. \"put my answer to 3b in the box: …\" or \"fill in a model answer for this\"" : "Ask about this question, or where something is in the paper…";
   }
   $$("#askPop .askmode button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
   setMode(mode);
+  // what it's looking at: the paper, the page and the question you're on (it's what goes with what you ask)
+  function where() {
+    const c = $("#askCtx"); if (!c || !doc || $("#askPop").hidden) return;
+    let H, Q; try { H = here(); Q = questionAt(H.p, H.y); } catch (e) { return; }
+    const T = targetOf(); if (T) { H = { p: T.p, y: T.r.y0 + 2 }; Q = questionAt(H.p, H.y); }
+    c.innerHTML = `<span class="doc">${html(doc.name)}</span><span>page ${H.p + 1} of ${doc.pages.length}</span>${Q.label ? `<span>${html(qName(Q.label))}</span>` : ""}${T ? `<span class="box">✎ This box <button type="button" id="askUnpin" aria-label="Stop pointing at this box" title="Not just this box">×</button></span>` : ""}<span class="m">${mode === "agent" ? "Agent: can write in the answer spaces" : "Chat"}</span>`;
+    const u = $("#askUnpin"); if (u) u.onclick = () => { target = null; where(); };
+  }
+  let whereT = 0; const whereSoon = () => { clearTimeout(whereT); whereT = setTimeout(where, 150); };
+  $("#pages").addEventListener("scroll", whereSoon, { passive: true });
+  document.addEventListener("focusin", whereSoon);
+  // the window can be moved by its title bar, and stays where you put it
+  const POS = "askPos";
+  function place(pop) {
+    const W = Math.min(400, window.innerWidth - 16); pop.style.width = W + "px";
+    let saved = null; try { saved = JSON.parse(localStorage.getItem(POS) || "null"); } catch (e) {}
+    if (saved) { pop.style.left = clamp(saved.x, 8, innerWidth - W - 8) + "px"; pop.style.top = clamp(saved.y, 8, innerHeight - 120) + "px"; return; }
+    const a = $("#askBtn").offsetParent ? $("#askBtn") : $("#moreBtn"), r = a.getBoundingClientRect();
+    pop.style.left = clamp(r.right - W, 8, window.innerWidth - W - 8) + "px"; pop.style.top = r.bottom + 6 + "px";
+  }
+  (() => {
+    const head = $("#askHead"), pop = $("#askPop");
+    head.addEventListener("pointerdown", e => {
+      if (e.target.closest("button,input,select")) return;
+      e.preventDefault(); head.setPointerCapture(e.pointerId); pop.classList.add("dragging");
+      const r = pop.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      const mv = ev => { pop.style.left = clamp(ev.clientX - dx, 8 - r.width + 80, innerWidth - 80) + "px"; pop.style.top = clamp(ev.clientY - dy, 8, innerHeight - 60) + "px"; };
+      const up = () => { head.removeEventListener("pointermove", mv); head.removeEventListener("pointerup", up); pop.classList.remove("dragging"); try { localStorage.setItem(POS, JSON.stringify({ x: parseFloat(pop.style.left), y: parseFloat(pop.style.top) })); } catch (err) {} };
+      head.addEventListener("pointermove", mv); head.addEventListener("pointerup", up);
+    });
+    head.addEventListener("dblclick", e => { if (e.target.closest("button")) return; try { localStorage.removeItem(POS); } catch (err) {} place(pop); });
+  })();
   function open() {
     if (!doc) return;
     const pop = $("#askPop"); pop.hidden = false;
-    const r = $("#askBtn").getBoundingClientRect(), W = Math.min(400, window.innerWidth - 16);
-    pop.style.width = W + "px"; pop.style.left = clamp(r.right - W, 8, window.innerWidth - W - 8) + "px"; pop.style.top = r.bottom + 6 + "px";
-    render();
+    place(pop);
+    render(); where();
     if (!matchMedia("(pointer: coarse)").matches) $("#askIn").focus();
   }
-  function close() { $("#askPop").hidden = true; }
+  function close() { $("#askPop").hidden = true; target = null; }
+  // from the ✨ beside an answer space: ask about exactly that box
+  function openFor(r) {
+    if (!r) return; target = r.id;
+    if ($("#askPop").hidden) open(); else where();
+    const i = $("#askIn"); i.focus();
+    if (!i.value) i.placeholder = mode === "agent" ? "What should go in this box? e.g. \"tidy my working\", \"write my answer: …\"" : "Ask about this box: a hint, is my working right, what's next…";
+  }
+  $("#aiFloat").addEventListener("pointerdown", e => e.preventDefault());
+  $("#aiFloat").addEventListener("click", () => { if (flagFor) openFor(flagFor.r); });
   $("#askBtn").onclick = () => $("#askPop").hidden ? open() : close();
   $("#askClose").onclick = close;
   $("#askForm").addEventListener("submit", e => { e.preventDefault(); const t = $("#askIn").value; $("#askIn").value = ""; send(t); });
@@ -234,6 +335,6 @@ const Ask = window.Ask = (() => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#askForm").requestSubmit(); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
   });
-  $("#askLog").addEventListener("click", e => { const b = e.target.closest(".pglink"); if (b) goToPage(+b.dataset.p); const u = e.target.closest("[data-undo]"); if (u) undoAgent(+u.dataset.undo); });
-  return { open, close, send, context, here, questionAt, spacesList, agentApply, setMode, get mode() { return mode; } };
+  $("#askLog").addEventListener("click", e => { const b = e.target.closest(".pglink"); if (b) goToPage(+b.dataset.p); const u = e.target.closest("[data-undo]"); if (u) undoAgent(+u.dataset.undo); const pb = e.target.closest("[data-put]"); if (pb) putReply(+pb.dataset.put); });
+  return { parseAgent, unLatex, plainText, putReply, openFor, get target() { return target; }, open, close, send, context, here, questionAt, spacesList, agentApply, setMode, get mode() { return mode; } };
 })();

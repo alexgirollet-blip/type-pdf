@@ -185,7 +185,12 @@ async function openDoc(d, fresh = false) {
   for (let k = 0; k < need.length; k++) {
     const i = need[k];
     busy(true, `Finding answer spaces… page ${i + 1} of ${pdf.numPages}`, k / need.length);
-    doc.pages[i] = await detectPage(i, doc.pages[i]);
+    const old = doc.pages[i];
+    let P = await detectPage(i, old);
+    // a page found by the last version keeps its spaces unless the new finder only joins lines that belong together
+    // or drops a stray line on a drawing: spaces fixed by hand in Boxes are never lost
+    if (old && old.regions && old.regions.length && (old.dv || 0) >= 5 && !onlyJoins(old.regions, P.regions)) P = { ...old, dv: DV };
+    doc.pages[i] = P;
     emit("page:" + i);
   }
   if (doc.pages.some(P => P && P.cv !== CV)) await findChoices().catch(e => console.warn("choices", e));
@@ -212,6 +217,25 @@ async function openDoc(d, fresh = false) {
   if (window.AIMark && doc.inbox && Object.keys(doc.inbox).length) setTimeout(() => AIMark.fromInbox(), 300);      // marks that arrived while the paper was closed
 }
 
+// is the newly found set of spaces the old one with only lines joined up (and lone lines on drawings dropped)?
+function onlyJoins(oldR, newR) {
+  const near = (a, b) => Math.abs(a - b) < 1.5;
+  const same = (a, b) => a.kind === b.kind && near(a.x0, b.x0) && near(a.x1, b.x1) && (a.kind === "lines" ? a.ys.length === b.ys.length && a.ys.every((y, k) => near(y, b.ys[k])) : near(a.y0, b.y0) && near(a.y1, b.y1));
+  const within = (o, n) => o.kind === "lines" && n.kind === "lines" && o.x0 >= n.x0 - 6 && o.x1 <= n.x1 + 6 && o.ys.every(y => n.ys.some(z => near(y, z)));
+  let changed = false;
+  for (const n of newR) {
+    if (oldR.some(o => same(o, n))) continue;
+    const parts = oldR.filter(o => within(o, n));
+    if (n.kind !== "lines" || parts.length < 2 || parts.reduce((t, o) => t + o.ys.length, 0) !== n.ys.length) return false;
+    changed = true;
+  }
+  for (const o of oldR) {
+    if (newR.some(n => same(o, n) || within(o, n))) continue;
+    if (o.kind === "lines" && o.ys.length === 1) { changed = true; continue; }       // a stray line (a wire on a drawing) dropped
+    return false;
+  }
+  return changed;
+}
 // the font the paper is mostly printed in, by amount of text
 async function detectFont() {
   const tally = {};
@@ -265,7 +289,7 @@ $("#fontSel").addEventListener("change", e => {
 });
 
 // version of the answer-space finder: pages found by an older one are found again when nothing is on them yet
-const DV = 5;
+const DV = 6;
 // ---- Save My Exams papers: what each page is. A paper built by Topic practice says so in its metadata
 // ({smx, pages: [{role, code, topic, type, sec}]}); a Save My Exams PDF opened on its own is read from its text:
 // the cover ("Multiple Choice Questions" / "Structured Questions" / "Exam Questions") and the section headings.
@@ -1652,7 +1676,8 @@ async function addSpaceAt(p, q) {
     let how = "Found an answer space here.";
     if (!r) {
       // 2. the blank area around the click: as wide as the gap in the printing, from the click down
-      const band = (x0, x1, y0, y1) => ink(x0, y0, x1, y1) > 0;
+      // printing, or an answer space that's already there, stops it (so a new one never sits on top of another)
+      const band = (x0, x1, y0, y1) => ink(x0, y0, x1, y1) > 0 || P.regions.some(o => o.kind !== "choice" && o.x0 < x1 && o.x1 > x0 && o.y0 < y1 && o.y1 > y0);
       let x0 = x, x1 = x;
       while (x0 > 30 && !band(x0 - 2, x0, y - 5, y + 5)) x0 -= 2;
       while (x1 < P.w - 30 && !band(x1, x1 + 2, y - 5, y + 5)) x1 += 2;
@@ -1666,6 +1691,7 @@ async function addSpaceAt(p, q) {
     }
     c.width = c.height = 0;
     r.id = `${p}:a${rid8()}`; r.label ||= ""; r.code ||= false; r.cut ??= r.y1 + 3;
+    r._auto = true;                                    // made by a click: gone again if it's left without anything typed in it
     P.regions.push(r); mountPage(p); if (!r._el) makeField(p, r); layoutPage(p); queueFit(p, r); updateCount(); pageChanged(p);
     const ta = r._el; ta.focus({ preventScroll: true });
     toast(how, 2600);
@@ -2249,6 +2275,13 @@ function deleteSel() {
   if (doc.text[r.id]) toast("Box deleted. Its typed text was removed too.");
   delete doc.text[r.id]; delete doc.fit[r.id]; emit("text:" + r.id); sel = null; updateSelTools(); layoutPage(p); updateCount(); pageChanged(p);
 }
+// take one answer space off the page (and anything typed in it)
+function removeRegion(p, r) {
+  const P = doc.pages[p], i = P ? P.regions.indexOf(r) : -1; if (i < 0) return;
+  if (flagFor && flagFor.r === r) hideFlagFloat(); if (handFor && handFor.r === r) hideHandles();
+  setGap(p, r, 0); P.regions.splice(i, 1); if (r._el) r._el.remove(); if (r._shape) r._shape.remove();
+  delete doc.text[r.id]; delete doc.fit[r.id]; emit("text:" + r.id); layoutPage(p); updateCount(); pageChanged(p);
+}
 function pageSpacing(p) { const s = doc.pages[p].regions.filter(r => r.kind === "lines" && r.ys.length > 1).map(r => r.sp).sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 24; }
 function convertKind(p, r, nk) {
   setGap(p, r, 0);
@@ -2548,7 +2581,7 @@ window.addEventListener("beforeunload", e => {
 // ---------------- flags: mark an answer space to come back to ----------------
 let flagFor = null;   // {p, r} of the focused answer space
 function showFlagFloat(p, r) { flagFor = { p, r }; placeFlagFloat(); }
-function hideFlagFloat() { if (window.Studio && Studio.ctx) Studio.ctx(false); flagFor = null; const b = $("#flagFloat"); if (b) b.hidden = true; const c = $("#codeFloat"); if (c) c.hidden = true; }
+function hideFlagFloat() { if (window.Studio && Studio.ctx) Studio.ctx(false); const aiF = $("#aiFloat"); if (aiF) aiF.hidden = true; flagFor = null; const b = $("#flagFloat"); if (b) b.hidden = true; const c = $("#codeFloat"); if (c) c.hidden = true; }
 function placeFlagFloat() {
   const b = $("#flagFloat"); if (!flagFor || !b) return;
   const { p, r } = flagFor, v = views[p]; if (!v) return;
@@ -2562,11 +2595,12 @@ function placeFlagFloat() {
   const ta = r._el, pgR = v.el.getBoundingClientRect(), hostR = $("#pages").getBoundingClientRect();
   const margin = hostR.right - pgR.right >= 46, c0 = $("#codeFloat"), two = c0 && r.kind !== "cell";
   // no margin on screen: they go in the toolbar instead, never over the paper
-  if (!margin) { b.hidden = true; if (c0) c0.hidden = true; if (window.Studio && Studio.ctx) Studio.ctx(true, on, !!r.code, two); return; }
+  if (!margin) { b.hidden = true; if (c0) c0.hidden = true; if ($("#aiFloat")) $("#aiFloat").hidden = true; if (window.Studio && Studio.ctx) Studio.ctx(true, on, !!r.code, two); return; }
   if (window.Studio && Studio.ctx) Studio.ctx(false);
   b.classList.toggle("inmargin", margin); if (c0) c0.classList.toggle("inmargin", margin);
   b.textContent = margin ? "⚑" : on ? "⚑ Flagged" : "⚑ Flag"; b.setAttribute("aria-label", on ? "Remove the flag" : "Flag this answer");
-  if (margin) { b.style.left = (v.el.offsetWidth + 8) + "px"; b.style.top = (ta.offsetTop + ta.offsetHeight / 2 - (two ? 38 : 17)) + "px"; }
+  const ai = $("#aiFloat"), n = 1 + (two ? 1 : 0) + (ai ? 1 : 0);
+  if (margin) { b.style.left = (v.el.offsetWidth + 8) + "px"; b.style.top = (ta.offsetTop + ta.offsetHeight / 2 - (n * 40 - 6) / 2) + "px"; }
   else { b.style.left = Math.max(0, ta.offsetLeft + ta.offsetWidth - 150) + "px"; b.style.top = (ta.offsetTop - b.offsetHeight - 6) + "px"; }
   // the code switch sits just right of the flag
   const c = $("#codeFloat");
@@ -2578,6 +2612,8 @@ function placeFlagFloat() {
     if (margin) { c.style.left = b.style.left; c.style.top = parseFloat(b.style.top) + 40 + "px"; }
     else { c.style.left = parseFloat(b.style.left) + b.offsetWidth + 4 + "px"; c.style.top = b.style.top; }
   }
+  // and the AI, about this box
+  if (ai) { if (ai.parentElement !== v.el) v.el.appendChild(ai); ai.hidden = false; ai.classList.add("inmargin"); ai.style.left = b.style.left; ai.style.top = parseFloat(b.style.top) + (two ? 80 : 40) + "px"; }
 }
 function toggleFlag(p, r) {
   doc.flags ||= {};

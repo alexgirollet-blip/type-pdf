@@ -105,12 +105,17 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   console.log("Maths working");
   await pg.waitForTimeout(150);
   const gh = await pg.evaluate(() => { const g = document.querySelector(".mghost"); return g && !g.hidden ? g.firstChild.textContent : null; });
-  ok(gh === " = 6.32456", "a sum shows a faint = answer", gh);
+  ok(gh === " = 6.32", "a sum shows a faint = answer (to 3 s.f. when the data are whole numbers)", gh);
   await pg.keyboard.press("Tab");
-  ok(await plainVal() === "V = √10 × 2 = 6.32456", "Tab writes it in", await plainVal());
+  ok(await plainVal() === "V = √10 × 2 = 6.32", "Tab writes it in", await plainVal());
   await pg.keyboard.press("Enter"); await pg.keyboard.type("{frac"); await pg.keyboard.type("12"); await pg.keyboard.press("ArrowDown"); await pg.keyboard.type("5"); await pg.keyboard.press("ArrowRight"); await pg.keyboard.type(" + 1 =");
   await pg.waitForTimeout(150); await pg.keyboard.press("Tab");
   ok((await plainVal()).endsWith("\n¹²⁄₅ + 1 = 3.4"), "fractions: top, ↓ to the bottom, → out; and they add up", await plainVal());
+  await pg.keyboard.press("Enter"); await pg.keyboard.type("I = 1.4/150"); await pg.waitForTimeout(150);
+  const sfg = await pg.evaluate(() => { const g = document.querySelector(".mghost"); return g && !g.hidden ? g.textContent : null; });
+  ok(sfg === " = 9.3×10⁻³tab2 s.f.", "answers go to the fewest significant figures in the data, in standard form when small", sfg);
+  await pg.keyboard.press("Tab"); await pg.keyboard.type(" so Q = ans × 1000 ="); await pg.waitForTimeout(150); await pg.keyboard.press("Tab");
+  ok((await plainVal()).endsWith("I = 1.4/150 = 9.3×10⁻³ so Q = ans × 1000 = 9.3"), "ans is the last answer in the box (at its full value)", (await plainVal()).split("\n").pop());
   for (const t of ["pages 3-5", "on 12/05/2024", "at 10:30", "question 4", "x = 2"]) {
     await pg.keyboard.press("Enter"); await pg.keyboard.type(t); await pg.waitForTimeout(120);
     ok(await pg.evaluate(() => { const g = document.querySelector(".mghost"); return !g || g.hidden; }), `no suggestion for "${t}"`);
@@ -124,6 +129,7 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   console.log("Tick tool");
   await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(300);
   await pg.keyboard.press("k");
+  if (process.env.DBG) console.log("tick state", await pg.evaluate(() => ({ tool, active: document.activeElement.tagName + "." + document.activeElement.className, ghost: !!document.querySelector(".mghost:not([hidden])") })));
   const tk = await pg.evaluate(() => { const r = views[0].el.getBoundingClientRect(); return { x: r.left + 150 * zoom, y: r.top + 330 * zoom }; });
   const shape = async key => { await pg.evaluate(k => { doc.font = { key: k, auto: false }; }, key); await pg.mouse.click(tk.x, tk.y); return pg.evaluate(() => { const s = doc.strokes[0][doc.strokes[0].length - 1]; return { c: s.c, n: s.pts.length, sh: !!s.sh }; }); };
   const th = await shape("hand"), ta2 = await shape("arial");
@@ -174,6 +180,14 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   });
   ok(ag.onScreen && ag.text === "F = ma, so force is proportional to acceleration." && ag.reply === "I've written it in." && ag.undo === 1, "the agent writes into the box on screen, and it can be undone", ag);
 
+  console.log("Clicked boxes you don't use");
+  await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(300);
+  const cb = await pg.evaluate(() => { const r = views[0].el.getBoundingClientRect(); return { x: r.left + 120 * zoom, y: r.top + 600 * zoom, n: doc.pages[0].regions.length }; });
+  await pg.mouse.click(cb.x, Math.min(cb.y, 860)); await pg.waitForTimeout(1500);
+  const made = await pg.evaluate(n => doc.pages[0].regions.length === n + 1 && document.activeElement.classList.contains("ans"), cb.n);
+  await pg.keyboard.press("Escape"); await pg.waitForTimeout(200);
+  ok(made && await pg.evaluate(n => doc.pages[0].regions.length === n, cb.n), "a box made by a click is removed when you leave it without typing", made);
+
   console.log("Text tool: double-click and drag to search an area");
   await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(300);
   const before = await pg.evaluate(() => doc.pages[0].regions.length);
@@ -213,6 +227,78 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   ok(await pg.evaluate(() => { const b = $("#bar"); return b.classList.contains("slim") && b.offsetHeight === window.__barH; }), "the toolbar steps back (fades) as you scroll down, without changing size", await pg.evaluate(() => [$("#bar").className, $("#bar").offsetHeight, window.__barH, document.activeElement.id || document.activeElement.className]));
   await pg.mouse.move(700, 20); await pg.waitForTimeout(400);
   ok(await pg.evaluate(() => !$("#bar").classList.contains("slim")), "and comes back when the mouse goes to the top");
+
+  console.log("Formula sheet");
+  const sheetPdf = path.join(__dirname, "../docs/examples/test-paper.pdf");          // stands in for AQA's booklet (no server here)
+  await pg.route("**/api/formula-sheet*", r => r.fulfill({ status: 200, contentType: "application/pdf", body: require("fs").readFileSync(sheetPdf) }));
+  ok(await pg.evaluate(() => !$("#refBtn").hidden), "a physics paper has a Formulae button");
+  await pg.evaluate(() => { const a = document.activeElement; if (a && a.blur) a.blur(); });
+  await pg.keyboard.press("f"); await pg.waitForTimeout(1800);
+  const rs = await pg.evaluate(() => ({ open: RefSheet.open, drawn: [...document.querySelectorAll(".refpage canvas")].filter(c => c.width > 0).length, paperRight: Math.max(...views.map(v => v.el.getBoundingClientRect().right)), paneLeft: $("#refPane").getBoundingClientRect().left }));
+  ok(rs.open && rs.drawn > 0 && rs.paperRight <= rs.paneLeft + 1, "F opens it beside the paper, without covering it", rs);
+  await pg.evaluate(() => RefSheet.zoomTo(RefSheet.zoom * 2)); await pg.waitForTimeout(300);
+  ok(await pg.evaluate(() => parseInt($("#refZoomTxt").textContent) >= 190), "it zooms on its own");
+  await pg.keyboard.press("f"); await pg.waitForTimeout(400);
+  ok(await pg.evaluate(() => !RefSheet.open && $("#refPane").hidden), "and F closes it");
+
+  console.log("Ask window");
+  await pg.evaluate(() => { localStorage.removeItem("askPos"); Ask.open(); });
+  const ctxTxt = await pg.evaluate(() => $("#askCtx").textContent);
+  ok(/test-paper/.test(ctxTxt) && /page \d+ of/.test(ctxTxt), "it says which paper, page and question it's looking at", ctxTxt);
+  const h0 = await pg.evaluate(() => { const r = $("#askHead").getBoundingClientRect(); return { x: r.left + 40, y: r.top + 12 }; });
+  await pg.mouse.move(h0.x, h0.y); await pg.mouse.down(); await pg.mouse.move(h0.x - 300, h0.y + 200, { steps: 6 }); await pg.mouse.up();
+  const moved = await pg.evaluate(() => JSON.parse(localStorage.getItem("askPos") || "null"));
+  ok(moved && Math.abs(moved.y - (h0.y - 12 + 200)) < 30, "it can be dragged by its title bar, and stays there", moved);
+  await pg.evaluate(() => Ask.close());
+  // the ✨ beside a box: Ask about exactly that one
+  await pg.keyboard.press("t");
+  await pg.evaluate(() => { const p = doc.pages.findIndex(P => P.regions.some(r => r.kind === "lines")), r = doc.pages[p].regions.find(r => r.kind === "lines"); window.__aiR = r; scrollToShow(p, r); elFor(r).focus(); });
+  await pg.waitForTimeout(1100);
+  await pg.evaluate(() => { const b = $("#aiFloat").hidden ? $("#ctxAi") : $("#aiFloat"); b.click(); });
+  await pg.waitForTimeout(200);
+  const pin = await pg.evaluate(() => { const r = window.__aiR; return { target: Ask.target === r.id, chip: /This box/.test($("#askCtx").textContent), ctx: /ONE ANSWER SPACE IN PARTICULAR/.test(Ask.context("hint")), picked: Ask.spacesList().text.split("\n")[1].includes("THE ONE THEY PICKED") }; });
+  ok(pin.target && pin.chip && pin.ctx && pin.picked, "the ✨ beside a box asks about exactly that box (and the agent works in it)", pin);
+  await pg.evaluate(() => Ask.close());
+
+  console.log("Agent: what free AIs actually send");
+  const parsed = await pg.evaluate(() => ({
+    block: Ask.parseAgent("REPLY: Done, I've written it in.\nWRITE S3:\nτ = RC\n= 220×10³ × 2.2×10⁻⁶\nEND"),
+    bold: Ask.parseAgent("**REPLY:** Here you go\n**WRITE S2:**\nI = V/R = 1.4/150\nEND"),
+    fenced: Ask.parseAgent('```json\n{"reply": "ok", "actions": [{"do": "write", "space": "S1", "text": "line one\nline two"},]}\n```'),
+    latex: Ask.plainText("The resistor is $220\\text{ k}\\Omega$ and $\\tau = RC \\times 10^{-3}$, about $63\\%$ **done**"),
+  }));
+  ok(parsed.block && parsed.block.actions[0].space === "S3" && /220×10³/.test(parsed.block.actions[0].text) && parsed.block.reply.startsWith("Done"), "the plain WRITE … END format is understood", parsed.block);
+  ok(parsed.bold && parsed.bold.actions[0].space === "S2", "even with markdown round it", parsed.bold);
+  ok(parsed.fenced && parsed.fenced.actions[0].text === "line one\nline two", "and so is JSON in a code fence, with raw line breaks and a trailing comma", parsed.fenced);
+  ok(parsed.latex === "The resistor is 220 kΩ and τ = RC × 10⁻³, about 63% done", "LaTeX becomes plain maths", parsed.latex);
+  // a full round: type in a box, ask, the (pretend) AI answers in the block format, it goes in that box
+  await pg.route("**/api/ai/chat", r => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ text: "REPLY: I've put the working in.\nWRITE " + "%ID%" + ":\nI = V/R = 1.4/150 = 9.3×10⁻³ A\nEND", provider: "test" }) }));
+  const rid = await pg.evaluate(() => { const p = doc.pages.findIndex(P => P.regions.some(r => r.kind === "lines")), r = doc.pages[p].regions.filter(r => r.kind === "lines").pop(); scrollToShow(p, r); elFor(r).focus(); return r.id; });
+  await pg.waitForTimeout(1100);
+  const sid = await pg.evaluate(() => { Ask.setMode("agent"); const sp = Ask.spacesList(); return { id: Object.keys(sp.map).find(k => sp.map[k].r.id === document.activeElement.dataset.rid), first: sp.text.split("\n")[1] }; });
+  await pg.unroute("**/api/ai/chat");
+  await pg.route("**/api/ai/chat", r => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ text: "REPLY: I've put the working in.\nWRITE " + sid.id + ":\nI = V/R = 1.4/150 = 9.3×10⁻³ A\nEND", provider: "test" }) }));
+  ok(/last typing in/.test(sid.first), "the box you were typing in is first in the list, marked as yours", sid.first);
+  await pg.evaluate(() => { window.Sync = window.Sync || {}; Sync.__u = Sync.user; Object.defineProperty(Sync, "user", { get: () => "test", configurable: true }); Ask.open(); });
+  await pg.evaluate(() => Ask.send("put my working for this in the box"));
+  await pg.waitForTimeout(500);
+  const wrote = await pg.evaluate(id => doc.text[id], rid);
+  ok(wrote === "I = V/R = 1.4/150 = 9.3×10⁻³ A", "the agent's answer goes into that box", wrote);
+  await pg.evaluate(() => Ask.close());
+
+  console.log("Answer lines beside a diagram");
+  const pg2 = await ctx.newPage();
+  await pg2.goto(URL_); await pg2.setInputFiles("#file", path.join(__dirname, "../docs/examples/diagram-lines.pdf"));
+  await pg2.waitForSelector("#editor:not([hidden])", { timeout: 60000 }); await pg2.waitForTimeout(800);
+  const dr = await pg2.evaluate(() => doc.pages[0].regions.map(r => [r.kind, (r.ys || []).length]));
+  ok(dr.length === 1 && dr[0][0] === "lines" && dr[0][1] === 6, "six lines beside a circuit are one answer space (the diagram isn't a label, its wires aren't lines)", dr);
+  const oj = await pg2.evaluate(() => {
+    const L = (x0, ys) => ({ kind: "lines", x0, x1: 555, ys, sp: 34 });
+    const split = [L(60, [140]), L(330, [150, 184]), L(330, [218]), L(330, [252, 286, 320])], joined = [L(330, [150, 184, 218, 252, 286, 320])];
+    return { join: onlyJoins(split, joined), manual: onlyJoins([...split, { kind: "box", x0: 60, x1: 200, y0: 400, y1: 460 }], joined), same: onlyJoins(joined, joined) };
+  });
+  ok(oj.join && !oj.manual && !oj.same, "an already-opened paper is fixed only when lines just join up (a box you added by hand keeps the page as it was)", oj);
+  await pg2.close();
 
   ok(!errs.length, "no page errors", errs);
   await b.close();
