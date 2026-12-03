@@ -871,3 +871,36 @@ button.pageind:hover{background:rgba(20,26,24,.95)}
 .page .mghost[hidden]{display:none}
 .menupop .mgrp>button small{display:block;font-size:11px;font-weight:500;color:var(--muted)}
 @font-face{font-family:"TP-math";src:url(fonts/DejaVuSans.ttf) format("truetype");unicode-range:U+221A-221C,U+2044;font-display:block}
+
+/* ===== the compact toolbar: one slim row across the top, always there (like Notion's) ===== */
+.bar.compact{top:0;left:var(--side-w);right:0;transform:none;width:auto;max-width:none;display:flex;flex-wrap:nowrap;justify-content:space-between;gap:4px;
+  padding:3px max(10px,env(safe-area-inset-right)) 3px max(10px,env(safe-area-inset-left));padding-top:max(3px,env(safe-area-inset-top));
+  border-radius:0;border-width:0 0 1px;border-color:var(--line);box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 6px 20px -16px rgba(25,20,80,.35);background:var(--glass-strong);opacity:1!important}
+.bar.compact .bar-l,.bar.compact .bar-r{gap:2px;flex:none}
+.bar.compact .bar-c{gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;flex:0 1 auto;padding:0 2px}
+.bar.compact .bar-c::-webkit-scrollbar{display:none}
+.bar.compact button{min-height:30px;min-width:30px;border-radius:8px;font-size:13px}
+.bar.compact .ib{width:30px}
+.bar.compact svg{width:17px;height:17px}
+.bar.compact .seg{padding:2px;border-radius:10px;flex:none}
+.bar.compact .tools .ind{top:2px;bottom:2px;border-radius:8px;box-shadow:0 4px 10px -5px rgba(166,77,255,.7)}
+.bar.compact .tools .tool{padding:0 7px;min-width:30px}
+.bar.compact .tools .tool.on{padding:0 10px 0 8px}
+.bar.compact button.sw{width:26px;min-width:26px!important}
+.bar.compact button.sw::after{inset:7px}.bar.compact button.sw.on::after{inset:7px;box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--primary)}
+.bar.compact .inks,.bar.compact .grp{flex:none}
+.bar.compact .docmeta{display:flex;align-items:center;gap:8px;padding:0 6px}
+.bar.compact .docname{font-size:13px;max-width:200px}
+.bar.compact .pill{padding:0!important}
+.bar.compact .bar-r .lbl,.bar.compact .count{display:none}
+.bar.compact .bar-r .tb{width:30px;padding:0!important}
+.bar.compact #timerBtn.run,.bar.compact #timerBtn.low{width:auto;padding:0 8px!important}
+.bar.compact .primary{padding:0 10px!important;width:auto!important;min-height:28px}
+.bar.compact .primary .lbl{display:inline!important}
+@media (max-width:1180px){.bar.compact .docmeta{display:none}}
+@media (max-width:760px){.bar.compact .primary .lbl,.bar.compact #askBtn{display:none!important}}
+#editor.bar-compact .side{top:calc(var(--bar-space) - 4px)}
+.barseg{grid-template-columns:1fr 1fr!important}
+/* the tick tool's icon is green */
+.tools .tool:not(.on) .tickico{stroke:#1e8a3c}
+.page.tool-tick canvas.ink{cursor:copy}

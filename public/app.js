@@ -1433,7 +1433,7 @@ function bindInk(p, v) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.pointerType === "pen") sawPen();
     if (tool === "select") { selDown(p, e); return; }
-    if ((tool === "edit" || tool === "snip") && window.Studio) { Studio.pointerDown(p, e, tool); return; }
+    if ((tool === "edit" || tool === "snip" || tool === "tick") && window.Studio) { Studio.pointerDown(p, e, tool); return; }
     if (tool === "compass" && Geo.compassDown(p, e)) return;
     const p0 = pos(e);
     // Text and Smart: a click inside the answer you're typing in places the cursor, drag selects text.
