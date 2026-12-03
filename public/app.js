@@ -185,7 +185,12 @@ async function openDoc(d, fresh = false) {
   for (let k = 0; k < need.length; k++) {
     const i = need[k];
     busy(true, `Finding answer spaces… page ${i + 1} of ${pdf.numPages}`, k / need.length);
-    doc.pages[i] = await detectPage(i, doc.pages[i]);
+    const old = doc.pages[i];
+    let P = await detectPage(i, old);
+    // a page found by the last version keeps its spaces unless the new finder only joins lines that belong together
+    // or drops a stray line on a drawing: spaces fixed by hand in Boxes are never lost
+    if (old && old.regions && old.regions.length && (old.dv || 0) >= 5 && !onlyJoins(old.regions, P.regions)) P = { ...old, dv: DV };
+    doc.pages[i] = P;
     emit("page:" + i);
   }
   if (doc.pages.some(P => P && P.cv !== CV)) await findChoices().catch(e => console.warn("choices", e));
@@ -212,6 +217,25 @@ async function openDoc(d, fresh = false) {
   if (window.AIMark && doc.inbox && Object.keys(doc.inbox).length) setTimeout(() => AIMark.fromInbox(), 300);      // marks that arrived while the paper was closed
 }
 
+// is the newly found set of spaces the old one with only lines joined up (and lone lines on drawings dropped)?
+function onlyJoins(oldR, newR) {
+  const near = (a, b) => Math.abs(a - b) < 1.5;
+  const same = (a, b) => a.kind === b.kind && near(a.x0, b.x0) && near(a.x1, b.x1) && (a.kind === "lines" ? a.ys.length === b.ys.length && a.ys.every((y, k) => near(y, b.ys[k])) : near(a.y0, b.y0) && near(a.y1, b.y1));
+  const within = (o, n) => o.kind === "lines" && n.kind === "lines" && o.x0 >= n.x0 - 6 && o.x1 <= n.x1 + 6 && o.ys.every(y => n.ys.some(z => near(y, z)));
+  let changed = false;
+  for (const n of newR) {
+    if (oldR.some(o => same(o, n))) continue;
+    const parts = oldR.filter(o => within(o, n));
+    if (n.kind !== "lines" || parts.length < 2 || parts.reduce((t, o) => t + o.ys.length, 0) !== n.ys.length) return false;
+    changed = true;
+  }
+  for (const o of oldR) {
+    if (newR.some(n => same(o, n) || within(o, n))) continue;
+    if (o.kind === "lines" && o.ys.length === 1) { changed = true; continue; }       // a stray line (a wire on a drawing) dropped
+    return false;
+  }
+  return changed;
+}
 // the font the paper is mostly printed in, by amount of text
 async function detectFont() {
   const tally = {};
@@ -265,7 +289,7 @@ $("#fontSel").addEventListener("change", e => {
 });
 
 // version of the answer-space finder: pages found by an older one are found again when nothing is on them yet
-const DV = 5;
+const DV = 6;
 // ---- Save My Exams papers: what each page is. A paper built by Topic practice says so in its metadata
 // ({smx, pages: [{role, code, topic, type, sec}]}); a Save My Exams PDF opened on its own is read from its text:
 // the cover ("Multiple Choice Questions" / "Structured Questions" / "Exam Questions") and the section headings.
