@@ -422,9 +422,17 @@ const Detect = (() => {
     });
 
     // label to the left of a line ("Name ......", "Advantage ......")
+    // Only a real label counts: printed words just before the line ("Name", "Advantage", "(i)"), or a lone letter right
+    // up against it. A diagram beside the lines (its wires, or letters like R, C, V) isn't a label, so lines next to a
+    // drawing stay one answer space. Without a text layer (a scan), ink just before the line is taken as a label.
     const labelLeft = (l) => {
-      const t = items.filter(it => it.base > l.y - 12 && it.base < l.y + 3 && it.x1 <= l.x0 + 6 && it.x1 > l.x0 - 160);
-      if (t.length) return t.map(it => it.str).join(" ").trim();
+      const t = items.filter(it => it.base > l.y - 12 && it.base < l.y + 3 && it.x1 <= l.x0 + 6 && it.x1 > l.x0 - 160 && it.str.trim());
+      if (t.length) {
+        const txt = t.map(it => it.str).join(" ").trim(), end = Math.max(...t.map(it => it.x1));
+        const wordy = /[A-Za-z]{2,}|:\s*$|\(\s*[a-z0-9]{1,4}\s*\)/i.test(txt);
+        return l.x0 - end <= (wordy ? 40 : 12) ? txt : "";
+      }
+      if (items.filter(it => it.str.trim()).length > 8) return "";
       return inkPt(Math.max(0, l.x0 - 120), l.y - 10, l.x0 - 4, l.y + 1) > 30 * S ? "label" : "";
     };
     lines.sort((p, q) => p.y - q.y || p.x0 - q.x0);
@@ -455,10 +463,13 @@ const Detect = (() => {
     const sps = groups.filter(g => g.sp).map(g => g.sp).sort((a, b) => a - b);
     const pageSp = sps.length ? sps[sps.length >> 1] : 24;
 
-    // a lone solid rule with printed text straight under it is a separator, not an answer line
+    // a lone solid rule with printed text straight under it is a separator, not an answer line; and one that turns a
+    // corner at an end into a long upright line is part of a drawing (a circuit's wire), not an answer line
+    const corner = (x, y) => inkPt(x - 1.6, y + 2, x + 1.6, y + 20) > 15 * S * 1.6 || inkPt(x - 1.6, y - 20, x + 1.6, y - 2) > 15 * S * 1.6;
     for (let i = groups.length - 1; i >= 0; i--) {
       const g = groups[i]; if (g.lines.length > 1) continue; const l = g.lines[0];
       if (!l.solid || l.label) continue;
+      if (!insideBox(l) && (corner(l.x0 + 0.5, l.y) || corner(l.x1 - 0.5, l.y))) { groups.splice(i, 1); continue; }
       if (items.some(it => it.base > l.y + 2 && it.base < l.y + (l.x1 - l.x0 > 0.75 * PW ? 28 : 13) && it.x < l.x1 && it.x1 > l.x0)) groups.splice(i, 1);
     }
     const regions = [];

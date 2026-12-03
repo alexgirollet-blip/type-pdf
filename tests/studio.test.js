@@ -214,6 +214,20 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   await pg.mouse.move(700, 20); await pg.waitForTimeout(400);
   ok(await pg.evaluate(() => !$("#bar").classList.contains("slim")), "and comes back when the mouse goes to the top");
 
+  console.log("Answer lines beside a diagram");
+  const pg2 = await ctx.newPage();
+  await pg2.goto(URL_); await pg2.setInputFiles("#file", path.join(__dirname, "../docs/examples/diagram-lines.pdf"));
+  await pg2.waitForSelector("#editor:not([hidden])", { timeout: 60000 }); await pg2.waitForTimeout(800);
+  const dr = await pg2.evaluate(() => doc.pages[0].regions.map(r => [r.kind, (r.ys || []).length]));
+  ok(dr.length === 1 && dr[0][0] === "lines" && dr[0][1] === 6, "six lines beside a circuit are one answer space (the diagram isn't a label, its wires aren't lines)", dr);
+  const oj = await pg2.evaluate(() => {
+    const L = (x0, ys) => ({ kind: "lines", x0, x1: 555, ys, sp: 34 });
+    const split = [L(60, [140]), L(330, [150, 184]), L(330, [218]), L(330, [252, 286, 320])], joined = [L(330, [150, 184, 218, 252, 286, 320])];
+    return { join: onlyJoins(split, joined), manual: onlyJoins([...split, { kind: "box", x0: 60, x1: 200, y0: 400, y1: 460 }], joined), same: onlyJoins(joined, joined) };
+  });
+  ok(oj.join && !oj.manual && !oj.same, "an already-opened paper is fixed only when lines just join up (a box you added by hand keeps the page as it was)", oj);
+  await pg2.close();
+
   ok(!errs.length, "no page errors", errs);
   await b.close();
   console.log(fails ? `\n${fails} check(s) failed` : "\nAll checks passed");
