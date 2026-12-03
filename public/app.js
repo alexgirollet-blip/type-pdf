@@ -2581,7 +2581,7 @@ window.addEventListener("beforeunload", e => {
 // ---------------- flags: mark an answer space to come back to ----------------
 let flagFor = null;   // {p, r} of the focused answer space
 function showFlagFloat(p, r) { flagFor = { p, r }; placeFlagFloat(); }
-function hideFlagFloat() { if (window.Studio && Studio.ctx) Studio.ctx(false); flagFor = null; const b = $("#flagFloat"); if (b) b.hidden = true; const c = $("#codeFloat"); if (c) c.hidden = true; }
+function hideFlagFloat() { if (window.Studio && Studio.ctx) Studio.ctx(false); const aiF = $("#aiFloat"); if (aiF) aiF.hidden = true; flagFor = null; const b = $("#flagFloat"); if (b) b.hidden = true; const c = $("#codeFloat"); if (c) c.hidden = true; }
 function placeFlagFloat() {
   const b = $("#flagFloat"); if (!flagFor || !b) return;
   const { p, r } = flagFor, v = views[p]; if (!v) return;
@@ -2595,11 +2595,12 @@ function placeFlagFloat() {
   const ta = r._el, pgR = v.el.getBoundingClientRect(), hostR = $("#pages").getBoundingClientRect();
   const margin = hostR.right - pgR.right >= 46, c0 = $("#codeFloat"), two = c0 && r.kind !== "cell";
   // no margin on screen: they go in the toolbar instead, never over the paper
-  if (!margin) { b.hidden = true; if (c0) c0.hidden = true; if (window.Studio && Studio.ctx) Studio.ctx(true, on, !!r.code, two); return; }
+  if (!margin) { b.hidden = true; if (c0) c0.hidden = true; if ($("#aiFloat")) $("#aiFloat").hidden = true; if (window.Studio && Studio.ctx) Studio.ctx(true, on, !!r.code, two); return; }
   if (window.Studio && Studio.ctx) Studio.ctx(false);
   b.classList.toggle("inmargin", margin); if (c0) c0.classList.toggle("inmargin", margin);
   b.textContent = margin ? "⚑" : on ? "⚑ Flagged" : "⚑ Flag"; b.setAttribute("aria-label", on ? "Remove the flag" : "Flag this answer");
-  if (margin) { b.style.left = (v.el.offsetWidth + 8) + "px"; b.style.top = (ta.offsetTop + ta.offsetHeight / 2 - (two ? 38 : 17)) + "px"; }
+  const ai = $("#aiFloat"), n = 1 + (two ? 1 : 0) + (ai ? 1 : 0);
+  if (margin) { b.style.left = (v.el.offsetWidth + 8) + "px"; b.style.top = (ta.offsetTop + ta.offsetHeight / 2 - (n * 40 - 6) / 2) + "px"; }
   else { b.style.left = Math.max(0, ta.offsetLeft + ta.offsetWidth - 150) + "px"; b.style.top = (ta.offsetTop - b.offsetHeight - 6) + "px"; }
   // the code switch sits just right of the flag
   const c = $("#codeFloat");
@@ -2611,6 +2612,8 @@ function placeFlagFloat() {
     if (margin) { c.style.left = b.style.left; c.style.top = parseFloat(b.style.top) + 40 + "px"; }
     else { c.style.left = parseFloat(b.style.left) + b.offsetWidth + 4 + "px"; c.style.top = b.style.top; }
   }
+  // and the AI, about this box
+  if (ai) { if (ai.parentElement !== v.el) v.el.appendChild(ai); ai.hidden = false; ai.classList.add("inmargin"); ai.style.left = b.style.left; ai.style.top = parseFloat(b.style.top) + (two ? 80 : 40) + "px"; }
 }
 function toggleFlag(p, r) {
   doc.flags ||= {};

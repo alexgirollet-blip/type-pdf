@@ -372,7 +372,10 @@ window.Studio = (() => {
 
   // ================= views: the + between pages, blank page tags =================
   const _buildViews = buildViews;
+  // the Flag, Code and ✨ buttons live on the page you're typing on: keep them safe while the pages are rebuilt
+  const floats = ["#flagFloat", "#codeFloat", "#aiFloat"].map(id => $(id)).filter(Boolean);
   window.buildViews = function () {
+    for (const f of floats) { if (f.parentElement !== editor) { f.hidden = true; editor.appendChild(f); } }
     _buildViews();
     views.forEach((v, p) => {
       const P = doc.pages[p];
@@ -1240,7 +1243,7 @@ window.Studio = (() => {
   });
   // ---------- Flag and Code in the toolbar (when there's no margin beside the page for them) ----------
   const ctxGrp = $("#ctxGrp");
-  for (const [id, target] of [["#ctxFlag", "#flagFloat"], ["#ctxCode", "#codeFloat"]]) {
+  for (const [id, target] of [["#ctxFlag", "#flagFloat"], ["#ctxCode", "#codeFloat"], ["#ctxAi", "#aiFloat"]]) {
     const b = $(id); b.addEventListener("pointerdown", e => e.preventDefault());      // keep the cursor in the answer
     b.addEventListener("click", () => { $(target).click(); });
   }

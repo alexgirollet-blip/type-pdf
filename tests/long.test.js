@@ -80,7 +80,7 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   const sent = await pg.evaluate(async () => {
     window.__sent = null; const ud = Object.getOwnPropertyDescriptor(Sync, "user"); Object.defineProperty(Sync, "user", { get: () => ({ id: "t" }), configurable: true });
     const realApi = Sync.api; Sync.api = async (path, o) => { window.__sent = { path, body: JSON.parse(o.body) }; return new Response(JSON.stringify({ text: "The electric fields questions are on page 1 and page 5 (Q1, Q19).", provider: "Test" }), { status: 200 }); };
-    $("#askBtn").click(); $("#askIn").value = "which page is the electric fields question on?"; $("#askForm").requestSubmit();
+    $("#askBtn").click(); Ask.setMode("chat"); $("#askIn").value = "which page is the electric fields question on?"; $("#askForm").requestSubmit();
     for (let i = 0; i < 100 && !(window.__sent && $$("#askLog .pglink").length); i++) await new Promise(r => setTimeout(r, 100));
     Sync.api = realApi; Object.defineProperty(Sync, "user", ud);
     const b = window.__sent.body;

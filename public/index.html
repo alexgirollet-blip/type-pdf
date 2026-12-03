@@ -166,6 +166,7 @@
     <symbol id="s-tri" viewBox="0 0 24 24"><path d="M12 4.5 20.5 19h-17z"/></symbol>
     <symbol id="s-rtri" viewBox="0 0 24 24"><path d="M5 4.5V19h14.5z"/></symbol>
     <symbol id="i-eraser2" viewBox="0 0 24 24"><path d="M8.5 19.5 3.8 14.8a1.8 1.8 0 0 1 0-2.6l8.4-8.4a1.8 1.8 0 0 1 2.6 0l4.4 4.4a1.8 1.8 0 0 1 0 2.6l-8.5 8.7z"/><path d="M11.5 19.5H20"/><circle cx="18.5" cy="15.5" r="1" fill="currentColor" stroke="none"/><circle cx="21" cy="13" r=".8" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-formula" viewBox="0 0 24 24"><path d="M17.5 5.5h-11l6 6.5-6 6.5h11"/></symbol>
     <symbol id="i-boxes" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="13" height="10" rx="1.5" stroke-dasharray="2.4 2.2"/><path d="M18.5 14v7M15 17.5h7"/></symbol>
     <symbol id="i-prot" viewBox="0 0 24 24"><path d="M3 17h18"/><path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17 16.5 10.5"/><path d="M6.5 13.5l1 .8M12 8v1.4M17.5 13.5l-1 .8"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
@@ -246,11 +247,13 @@
     <div class="bar-r">
       <button id="jumpBtn" class="tb" title="Jump to a question or page, or the next empty answer (G)"><svg><use href="#i-goto"/></svg><span class="lbl">Go to</span></button>
       <button id="findBtn" class="ib" title="Find words anywhere in the paper or your answers (⌘/Ctrl+F)" aria-label="Find"><svg><use href="#i-find"/></svg></button>
+      <button id="refBtn" class="tb" hidden title="Formula sheet: AQA A-level Physics data and formulae, beside the paper (F)"><svg><use href="#i-formula"/></svg><span class="lbl">Formulae</span></button>
       <button id="askBtn" class="tb ask" title="Ask the AI while you work: hints, checking your working, or where something is in the paper. The question you're on goes with what you ask."><svg><use href="#i-ask"/></svg><span class="lbl">Ask</span></button>
       <button class="tb timer" id="timerBtn" title="Timer"><svg><use href="#i-timer"/></svg><span id="timerTxt">Timer</span></button>
       <span class="count opt" id="count" title="Answer spaces with something typed in them"></span>
       <span class="grp ctxgrp" id="ctxGrp" hidden>
         <button type="button" id="ctxFlag" class="tb" title="Flag this answer to come back to"><svg><use href="#i-flag"/></svg><span class="lbl">Flag</span></button>
+        <button type="button" id="ctxAi" class="tb" title="Ask the AI about this answer space"><svg><use href="#i-ask"/></svg><span class="lbl">Ask</span></button>
         <button type="button" id="ctxCode" class="tb" title="Code mode: monospace, no capitals or corrections, Tab indents"><span class="codeico">&lt;/&gt;</span><span class="lbl">Code</span></button>
       </span>
       <button id="marksBtn" class="ib" title="Marks: import a marking, see your score, show or hide the red pen" aria-label="Marks"><svg><use href="#i-marks"/></svg></button>
@@ -338,6 +341,18 @@
     <p class="sidetip">Drag to reorder · right-click or ⋯ for more</p>
   </aside>
 
+  <aside class="refpane" id="refPane" hidden aria-label="Formula sheet">
+    <div class="refgrip" id="refGrip" title="Drag to make the formula sheet wider or narrower (double-click to reset)"></div>
+    <div class="refhead">
+      <svg><use href="#i-formula"/></svg><b>AQA Physics data &amp; formulae</b><span class="grow"></span>
+      <button type="button" class="ib sm" id="refOut" title="Zoom out (−)" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
+      <button type="button" id="refFit" class="refzoom" title="Fit the width (0)"><span id="refZoomTxt">100%</span></button>
+      <button type="button" class="ib sm" id="refIn" title="Zoom in (+)" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button>
+      <button type="button" class="ib sm" id="refClose" title="Close (F)" aria-label="Close the formula sheet"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <div class="refpages" id="refPages" tabindex="0" aria-label="Formula sheet pages"></div>
+  </aside>
+
   <div class="dock" id="dock">
     <button class="ib" id="zout" title="Zoom out (⌘/Ctrl −)" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
     <button class="zl" id="zfit" title="Fit width (⌘/Ctrl 0)">100%</button>
@@ -391,7 +406,8 @@
     <div class="findlist" id="findList"></div>
   </div>
   <div class="pop askpop" id="askPop" hidden>
-    <div class="row askhead"><b>✨ Ask</b><div class="seg askmode" role="radiogroup" aria-label="Mode"><button type="button" data-mode="chat" role="radio" title="Chat: hints, explanations, checking your working">Chat</button><button type="button" data-mode="agent" role="radio" title="Agent: the AI can write into the answer spaces for you (you can undo it)">Agent</button></div><span class="grow"></span><button type="button" id="askClose" aria-label="Close" title="Close (Esc)">✕</button></div>
+    <div class="row askhead" id="askHead" title="Drag to move (double-click to put it back)"><b>✨ Ask</b><div class="seg askmode" role="radiogroup" aria-label="Mode"><button type="button" data-mode="chat" role="radio" title="Chat: hints, explanations, checking your working">Chat</button><button type="button" data-mode="agent" role="radio" title="Agent: the AI can write into the answer spaces for you (you can undo it)">Agent</button></div><span class="grow"></span><button type="button" id="askClose" aria-label="Close" title="Close (Esc)">✕</button></div>
+    <div class="askctx" id="askCtx" aria-live="polite"></div>
     <div class="mkchatlog asklog" id="askLog" aria-live="polite"></div>
     <form id="askForm" class="row">
       <textarea id="askIn" rows="2" placeholder="Ask about this question, or where something is in the paper…" aria-label="Ask the AI"></textarea>
@@ -402,6 +418,7 @@
   <div class="pages" id="pages"></div>
   <button class="flagfloat" id="flagFloat" hidden>⚑ Flag</button>
   <button class="flagfloat codefloat" id="codeFloat" hidden>&lt;/&gt; Code</button>
+  <button class="flagfloat aifloat" id="aiFloat" hidden title="Ask the AI about this answer space (it knows exactly which box, and what you've written)" aria-label="Ask the AI about this box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3.5l1.6 4.4L16 9.5l-4.4 1.6L10 15.5l-1.6-4.4L4 9.5l4.4-1.6z"/><path d="M17.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg></button>
 </div>
 
 <!-- ============ DIALOGS ============ -->
@@ -563,6 +580,7 @@
 <script src="templates.js"></script>
 <script src="studio.js"></script>
 <script src="maths.js"></script>
+<script src="refsheet.js"></script>
 <script>fetch("/api/config").then(r => r.json()).then(c => { if (c.hubUrl) HubDock.init(c.hubUrl); }).catch(() => {});</script>
 </body>
 </html>

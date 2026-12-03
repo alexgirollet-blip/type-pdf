@@ -199,6 +199,26 @@ async function api(req, env, url, ctx) {
 
   if (path === "/api/config") return json({ hub: hubOn(env), hubUrl: env.HUB_URL ? hubBase(env) : "", library: libraryBase(env) });
 
+  // ---- formula sheets for the side panel: fetched from the exam board's own site and kept for a week ----
+  if (path === "/api/formula-sheet") {
+    const SHEETS = { "aqa-physics": ["https://www.aqa.org.uk/files/fHDU1dLPgDwvQhfFoKkMzz/ed28d77381e7a4fb02c252226c5fd628639400d8.pdf", "https://media.aqa.org.uk/resources/physics/AQA-7408-SDB.PDF"] };
+    const which = url.searchParams.get("s") || "aqa-physics", list = SHEETS[which];
+    if (!list) return bad("No such formula sheet.", 404);
+    const key = new Request(new URL("/api/formula-sheet?s=" + which, url).toString()), cache = caches.default;
+    const hit = await cache.match(key); if (hit) return hit;
+    for (const u of list) {
+      try {
+        const r = await fetch(u, { cf: { cacheTtl: 604800, cacheEverything: true } });
+        const buf = r.ok ? await r.arrayBuffer() : null;
+        if (!buf || new TextDecoder().decode(new Uint8Array(buf.slice(0, 5))) !== "%PDF-") continue;
+        const res = new Response(buf, { headers: { "content-type": "application/pdf", "cache-control": "public, max-age=604800", "x-source": u } });
+        ctx.waitUntil(cache.put(key, res.clone()));
+        return res;
+      } catch (e) { /* try the next copy */ }
+    }
+    return bad("Couldn't fetch the formula sheet just now. Try again in a minute.", 502);
+  }
+
   // ---- the Claude connector: /mcp/<secret>, one per account (TypePDF → Export for AI → Connect Claude) ----
   let tk = path.match(/^\/mcp\/([a-f0-9]{40})$/);
   if (tk) {
