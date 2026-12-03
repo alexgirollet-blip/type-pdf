@@ -1227,6 +1227,17 @@ window.Studio = (() => {
   applyBarStyle();
 
   const extraCmds = [];
+  // ---------- a space made by a click and left empty: you didn't mean it, so it goes ----------
+  document.addEventListener("input", e => { const ta = e.target; if (ta.classList && ta.classList.contains("ans") && ta.value.trim()) { const r = findRegion(ta.dataset.rid); if (r) delete r._auto; } });
+  document.addEventListener("focusout", e => {
+    const ta = e.target; if (!(ta.classList && ta.classList.contains("ans"))) return;
+    const r = findRegion(ta.dataset.rid); if (!r || !r._auto) return;
+    setTimeout(() => {
+      if (!document.hasFocus() || document.activeElement === ta || !r._auto) return;      // switched app or window: not "clicked off"
+      if (ta.value.trim() || (doc.text[r.id] || "").trim()) { delete r._auto; return; }
+      const p = pageOfRegion(r); if (p >= 0) removeRegion(p, r);
+    }, 0);
+  });
   // ---------- Flag and Code in the toolbar (when there's no margin beside the page for them) ----------
   const ctxGrp = $("#ctxGrp");
   for (const [id, target] of [["#ctxFlag", "#flagFloat"], ["#ctxCode", "#codeFloat"]]) {

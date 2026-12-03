@@ -105,12 +105,17 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   console.log("Maths working");
   await pg.waitForTimeout(150);
   const gh = await pg.evaluate(() => { const g = document.querySelector(".mghost"); return g && !g.hidden ? g.firstChild.textContent : null; });
-  ok(gh === " = 6.32456", "a sum shows a faint = answer", gh);
+  ok(gh === " = 6.32", "a sum shows a faint = answer (to 3 s.f. when the data are whole numbers)", gh);
   await pg.keyboard.press("Tab");
-  ok(await plainVal() === "V = √10 × 2 = 6.32456", "Tab writes it in", await plainVal());
+  ok(await plainVal() === "V = √10 × 2 = 6.32", "Tab writes it in", await plainVal());
   await pg.keyboard.press("Enter"); await pg.keyboard.type("{frac"); await pg.keyboard.type("12"); await pg.keyboard.press("ArrowDown"); await pg.keyboard.type("5"); await pg.keyboard.press("ArrowRight"); await pg.keyboard.type(" + 1 =");
   await pg.waitForTimeout(150); await pg.keyboard.press("Tab");
   ok((await plainVal()).endsWith("\n¹²⁄₅ + 1 = 3.4"), "fractions: top, ↓ to the bottom, → out; and they add up", await plainVal());
+  await pg.keyboard.press("Enter"); await pg.keyboard.type("I = 1.4/150"); await pg.waitForTimeout(150);
+  const sfg = await pg.evaluate(() => { const g = document.querySelector(".mghost"); return g && !g.hidden ? g.textContent : null; });
+  ok(sfg === " = 9.3×10⁻³tab2 s.f.", "answers go to the fewest significant figures in the data, in standard form when small", sfg);
+  await pg.keyboard.press("Tab"); await pg.keyboard.type(" so Q = ans × 1000 ="); await pg.waitForTimeout(150); await pg.keyboard.press("Tab");
+  ok((await plainVal()).endsWith("I = 1.4/150 = 9.3×10⁻³ so Q = ans × 1000 = 9.3"), "ans is the last answer in the box (at its full value)", (await plainVal()).split("\n").pop());
   for (const t of ["pages 3-5", "on 12/05/2024", "at 10:30", "question 4", "x = 2"]) {
     await pg.keyboard.press("Enter"); await pg.keyboard.type(t); await pg.waitForTimeout(120);
     ok(await pg.evaluate(() => { const g = document.querySelector(".mghost"); return !g || g.hidden; }), `no suggestion for "${t}"`);
@@ -173,6 +178,14 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
     return { onScreen: sp.text.split("ANSWER SPACES ON NEARBY")[0].includes(id + ":"), text: doc.text[r.id], reply: msg.text, undo: (msg.undo || []).length };
   });
   ok(ag.onScreen && ag.text === "F = ma, so force is proportional to acceleration." && ag.reply === "I've written it in." && ag.undo === 1, "the agent writes into the box on screen, and it can be undone", ag);
+
+  console.log("Clicked boxes you don't use");
+  await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(300);
+  const cb = await pg.evaluate(() => { const r = views[0].el.getBoundingClientRect(); return { x: r.left + 120 * zoom, y: r.top + 600 * zoom, n: doc.pages[0].regions.length }; });
+  await pg.mouse.click(cb.x, Math.min(cb.y, 860)); await pg.waitForTimeout(1500);
+  const made = await pg.evaluate(n => doc.pages[0].regions.length === n + 1 && document.activeElement.classList.contains("ans"), cb.n);
+  await pg.keyboard.press("Escape"); await pg.waitForTimeout(200);
+  ok(made && await pg.evaluate(n => doc.pages[0].regions.length === n, cb.n), "a box made by a click is removed when you leave it without typing", made);
 
   console.log("Text tool: double-click and drag to search an area");
   await pg.evaluate(() => { $("#pages").scrollTop = 0; }); await pg.waitForTimeout(300);

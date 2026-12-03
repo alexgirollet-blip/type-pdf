@@ -137,12 +137,24 @@ window.Maths = (() => {
 
   // ---------- maths working: "= answer" on Tab ----------
   let working = LS.get("mathWork") !== "0";
-  const ghost = { on: false, ta: null, el: null, text: "", key: "", dismissed: "" };
+  const ghost = { on: false, ta: null, el: null, text: "", key: "", dismissed: "", res: null };
+  const answers = new WeakMap();     // answer box → the answers Tab wrote in it, with their full values (for "ans")
   function setWorking(on) { working = on; LS.set("mathWork", on ? "1" : "0"); const b = $("#mathBtn"); if (b) { b.classList.toggle("on", on); b.setAttribute("aria-checked", on); } if (!on) hideGhost(); }
   function hideGhost() { ghost.on = false; if (ghost.el) ghost.el.hidden = true; }
   function acceptGhost() {
-    const ta = ghost.ta, i = ta.selectionStart; hideGhost();
+    const ta = ghost.ta, i = ta.selectionStart, res = ghost.res; hideGhost();
+    if (res) { const list = answers.get(ta) || []; list.push({ str: res.out, v: res.v, sf: res.sf }); answers.set(ta, list.slice(-30)); }
     put(ta, i, i, ghost.text, i + ghost.text.length);
+  }
+  // "ans": the last answer worked out before this point in the box ("… = 0.0093"), at its full value if Tab wrote it
+  function lastAnswer(ta, v, upto) {
+    const re = /=\s*(−?-?\d[\d.,]*(?:\s*×\s*10[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?)/g; let m, last = null;
+    const head = v.slice(0, upto); while ((m = re.exec(head))) last = m[1].trim();
+    if (!last) return null;
+    const mine = (answers.get(ta) || []).slice().reverse().find(a => a.str === last);
+    if (mine) return { v: mine.v, sf: mine.sf };
+    const n = parseFloat(last.replace(/−/g, "-").replace(/,/g, "").replace(/\s*×\s*10([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)/, (x, e) => "e" + conv(e, UNSUP)));
+    return isFinite(n) ? { v: n, sf: sigOf(last.replace(/\s*×.*/, "").replace(/[−,]/g, "")) } : null;
   }
   function suggest(ta) {
     if (!working || !ta || ta.selectionStart !== ta.selectionEnd) return null;
@@ -151,20 +163,40 @@ window.Maths = (() => {
     const line = v.slice(v.lastIndexOf("\n", i - 1) + 1, i);
     if (!/\d/.test(line) || line.length > 160) return null;
     const eq = line.lastIndexOf("="), tail = eq >= 0 ? line.slice(eq + 1) : line;
-    let src, prefix;
-    if (eq >= 0 && !tail.trim()) { src = line.slice(0, eq); const before = src.lastIndexOf("="); if (before >= 0) src = src.slice(before + 1); prefix = /\s$/.test(line) ? "" : " "; }
-    else { src = tail; prefix = /\s$/.test(line) ? "= " : " = "; }
-    const val = evalTail(src); if (val == null) return null;
-    const out = fmt(val); if (out == null) return null;
+    let src, prefix, off = 0;                                   // off: where src starts in the line
+    if (eq >= 0 && !tail.trim()) { src = line.slice(0, eq); const before = src.lastIndexOf("="); if (before >= 0) { src = src.slice(before + 1); off = before + 1; } prefix = /\s$/.test(line) ? "" : " "; }
+    else { src = tail; off = eq >= 0 ? eq + 1 : 0; prefix = /\s$/.test(line) ? "= " : " = "; }
+    const lineStart = v.lastIndexOf("\n", i - 1) + 1, srcAt = lineStart + off;
+    const res = evalTail(src, k => lastAnswer(ta, v, srcAt + k)); if (!res) return null;
+    const out = fmtSf(res); if (out == null) return null;
+    ghost.res = { ...res, out };
     return prefix + out;
   }
+  // significant figures in a number as written: 1.4 → 2, 0.0050 → 2, 150 → 2, 9.81 → 3
+  function sigOf(t) {
+    t = String(t).replace(/^[-+]/, "");
+    if (t.includes(".")) { const d = t.replace(".", "").replace(/^0+/, ""); return Math.max(1, d.length); }
+    return Math.max(1, t.replace(/^0+/, "").replace(/0+$/, "").length);
+  }
+  // the answer to the fewest significant figures in the data (2 to 6), in standard form below 0.01 or from 100 000
+  // (9.3×10⁻³, 2.2×10⁵). Small whole numbers (the 2 in 2 × 9.81, a count,
+  // a power) count as exact; a sum of whole numbers with a whole answer stays exact
+  function fmtSf(res) {
+    const v = res.v; if (!isFinite(v)) return null;
+    if (Math.abs(v) < 1e-12) return "0";
+    if (res.exact && Number.isInteger(v) && Math.abs(v) < 1e12) return String(v).replace(/^-/, "−");
+    const sf = res.sf, a = Math.abs(v);
+    if (a >= 0.01 && a < 1e5) { let t = v.toPrecision(sf); if (/e/.test(t)) t = String(Number(t)); return t.replace(/^-/, "−"); }   // small or large: standard form
+    const ex = Math.floor(Math.log10(a)), m = (v / Math.pow(10, ex)).toPrecision(sf);
+    return `${m.replace(/^-/, "−")}×10${conv(String(ex), SUP)}`;
+  }
   // the longest stretch at the end of the line that's a sum (it may start after some words: "so the area is 3×4")
-  function evalTail(src) {
+  function evalTail(src, ansAt) {
     src = src.replace(/\s+$/, "");
     const starts = [0]; for (let k = 1; k < src.length; k++) if (/[\s(]/.test(src[k - 1]) || /[\s:,]/.test(src[k - 1])) starts.push(k);
     for (const k of starts) {
-      const piece = src.slice(k).trim(); if (!piece || !/\d/.test(piece)) continue;
-      const r = evaluate(piece); if (r != null) return r;
+      const piece = src.slice(k).trim(); if (!piece || !/\d|\bans\b/i.test(piece)) continue;
+      const r = evaluateFull(piece, ansAt ? () => ansAt(k) : null); if (r != null) return r;
     }
     return null;
   }
@@ -184,14 +216,29 @@ window.Maths = (() => {
       .replace(/[×·∙]/g, "*").replace(/[÷⁄]/g, "/").replace(/[−–—]/g, "-").replace(/°/g, "").replace(/\*\*/g, "^");
     return s;
   }
-  function evaluate(piece) {
+  function evaluate(piece) { const r = evaluateFull(piece, null); return r ? r.v : null; }
+  function evaluateFull(piece, getAns) {
     // things that only look like sums: dates, times, ranges (pages 3-5), phone numbers
     const pt = piece.trim();
     if (/\d\s*\/\s*\d+\s*\/\s*\d/.test(pt) || /\d:\d/.test(pt) || /^\d+[-–]\d+$/.test(pt) || /^0\d{3,}/.test(pt)) return null;
     const s = prep(piece); if (s == null) return null;
-    const toks = s.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|sin|cos|tan|asin|acos|atan|sqrt|ln|log|π|pi|[-+*/^()√∛∜!%]|\s+|./gi); if (!toks) return null;
+    const toks = s.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|ans|sin|cos|tan|asin|acos|atan|sqrt|ln|log|π|pi|[-+*/^()√∛∜!%]|\s+|./gi); if (!toks) return null;
     const T = toks.filter(t => !/^\s+$/.test(t)).map(t => t.toLowerCase());
-    if (T.some(t => !/^(\d+\.?\d*(e[+-]?\d+)?|\.\d+|sin|cos|tan|asin|acos|atan|sqrt|ln|log|π|pi|[-+*/^()√∛∜!%])$/.test(t))) return null;
+    if (T.some(t => !/^(\d+\.?\d*(e[+-]?\d+)?|\.\d+|ans|sin|cos|tan|asin|acos|atan|sqrt|ln|log|π|pi|[-+*/^()√∛∜!%])$/.test(t))) return null;
+    let ans = null;
+    if (T.includes("ans")) { ans = getAns ? getAns() : null; if (!ans) return null; }
+    // significant figures: the numbers that are data (not exponents, not the 10 of ×10ⁿ, not small whole numbers)
+    let sf = 99, exact = !ans, inExp = 0;
+    for (let j = 0; j < T.length; j++) {
+      const t = T[j];
+      if (t === "^") { if (T[j + 1] === "(") { let d = 0; for (j = j + 1; j < T.length; j++) { if (T[j] === "(") d++; else if (T[j] === ")" && !--d) break; } } else j++; continue; }
+      if (!/^[\d.]/.test(t)) continue;
+      if (t === "10" && T[j - 1] === "*" && T[j + 1] === "^") continue;
+      const dec = t.includes("."); if (dec) exact = false;
+      const n = sigOf(t); if (dec || n >= 2) sf = Math.min(sf, n);
+    }
+    if (ans) sf = Math.min(sf, ans.sf || 3);
+    sf = sf === 99 ? 3 : Math.max(2, Math.min(6, sf));
     // a sum: at least one thing done to a number (an operator between numbers, a root, a power, a function)
     const ops = T.filter((t, k) => /^[*/^√∛∜!%]$/.test(t) || /^(sin|cos|tan|asin|acos|atan|sqrt|ln|log)$/.test(t) || ((t === "+" || t === "-") && k > 0 && /[\d)π!%]|pi/.test(T[k - 1])));
     if (!ops.length) return null;
@@ -203,6 +250,7 @@ window.Maths = (() => {
       const t = take(); if (t == null) throw 0;
       if (num(t)) return parseFloat(t);
       if (t === "π" || t === "pi") return Math.PI;
+      if (t === "ans") return ans.v;
       if (t === "(") { const v = expr(); if (take() !== ")") throw 0; return v; }
       if (t === "√" || t === "sqrt") { const v = unary(); if (v < 0) throw 0; return Math.sqrt(v); }
       if (t === "∛") return Math.cbrt(unary());
@@ -220,12 +268,12 @@ window.Maths = (() => {
         const t = peek();
         if (t === "*") { take(); v *= unary(); }
         else if (t === "/") { take(); const d = unary(); if (d === 0) throw 0; v /= d; }
-        else if (t != null && (t === "(" || t === "π" || t === "pi" || /^(√|∛|∜|sqrt|sin|cos|tan|asin|acos|atan|ln|log)$/.test(t) || (num(t) && /[)π]|pi/.test(T[k - 1])))) v *= unary();   // 2π, 3(4+1), 2√3
+        else if (t != null && (t === "(" || t === "π" || t === "pi" || t === "ans" || /^(√|∛|∜|sqrt|sin|cos|tan|asin|acos|atan|ln|log)$/.test(t) || (num(t) && /[)π]|pi/.test(T[k - 1])))) v *= unary();   // 2π, 3(4+1), 2√3
         else return v;
       }
     }
     function expr() { let v = term(); for (;;) { const t = peek(); if (t === "+") { take(); v += term(); } else if (t === "-") { take(); v -= term(); } else return v; } }
-    try { const v = expr(); if (k !== T.length || !isFinite(v)) return null; return v; } catch (e) { return null; }
+    try { const v = expr(); if (k !== T.length || !isFinite(v)) return null; if (T.some(t => /^(sin|cos|tan|asin|acos|atan|ln|log|√|∛|∜|sqrt|π|pi)$/.test(t))) exact = false; return { v, sf, exact }; } catch (e) { return null; }
   }
   // plain numbers: whole numbers as they are, otherwise up to 6 significant figures (tiny or huge ones in ×10ⁿ)
   function fmt(v) {
@@ -242,6 +290,7 @@ window.Maths = (() => {
     const g = ghost.el, c = caretRect(ta, ta.selectionStart), cs = getComputedStyle(ta);
     if (g.parentElement !== ta.parentElement) ta.parentElement.appendChild(g);
     g.innerHTML = ""; g.append(document.createTextNode(text)); const k = document.createElement("kbd"); k.textContent = "tab"; g.append(k);
+    if (ghost.res && !(ghost.res.exact && Number.isInteger(ghost.res.v))) { const f = document.createElement("small"); f.textContent = `${ghost.res.sf} s.f.`; g.append(f); }
     Object.assign(g.style, { left: c.x + "px", top: c.y + "px", height: c.h + "px", lineHeight: c.h + "px", fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight });
     g.hidden = false; ghost.on = true; ghost.ta = ta; ghost.text = text;
   }
@@ -279,5 +328,5 @@ window.Maths = (() => {
     }
   }
   const plain = t => String(t || "").replace(/[⁡⁣]/g, "");
-  return { O, C, evaluate, fmt, suggest, pdfBars, plain, setWorking, get working() { return working; }, drawFx };
+  return { O, C, evaluate, evaluateFull, fmtSf, sigOf, fmt, suggest, pdfBars, plain, setWorking, get working() { return working; }, drawFx };
 })();

@@ -1652,7 +1652,8 @@ async function addSpaceAt(p, q) {
     let how = "Found an answer space here.";
     if (!r) {
       // 2. the blank area around the click: as wide as the gap in the printing, from the click down
-      const band = (x0, x1, y0, y1) => ink(x0, y0, x1, y1) > 0;
+      // printing, or an answer space that's already there, stops it (so a new one never sits on top of another)
+      const band = (x0, x1, y0, y1) => ink(x0, y0, x1, y1) > 0 || P.regions.some(o => o.kind !== "choice" && o.x0 < x1 && o.x1 > x0 && o.y0 < y1 && o.y1 > y0);
       let x0 = x, x1 = x;
       while (x0 > 30 && !band(x0 - 2, x0, y - 5, y + 5)) x0 -= 2;
       while (x1 < P.w - 30 && !band(x1, x1 + 2, y - 5, y + 5)) x1 += 2;
@@ -1666,6 +1667,7 @@ async function addSpaceAt(p, q) {
     }
     c.width = c.height = 0;
     r.id = `${p}:a${rid8()}`; r.label ||= ""; r.code ||= false; r.cut ??= r.y1 + 3;
+    r._auto = true;                                    // made by a click: gone again if it's left without anything typed in it
     P.regions.push(r); mountPage(p); if (!r._el) makeField(p, r); layoutPage(p); queueFit(p, r); updateCount(); pageChanged(p);
     const ta = r._el; ta.focus({ preventScroll: true });
     toast(how, 2600);
@@ -2248,6 +2250,13 @@ function deleteSel() {
   setGap(p, r, 0); P.regions.splice(P.regions.indexOf(r), 1); if (r._el) r._el.remove(); if (r._shape) r._shape.remove();
   if (doc.text[r.id]) toast("Box deleted. Its typed text was removed too.");
   delete doc.text[r.id]; delete doc.fit[r.id]; emit("text:" + r.id); sel = null; updateSelTools(); layoutPage(p); updateCount(); pageChanged(p);
+}
+// take one answer space off the page (and anything typed in it)
+function removeRegion(p, r) {
+  const P = doc.pages[p], i = P ? P.regions.indexOf(r) : -1; if (i < 0) return;
+  if (flagFor && flagFor.r === r) hideFlagFloat(); if (handFor && handFor.r === r) hideHandles();
+  setGap(p, r, 0); P.regions.splice(i, 1); if (r._el) r._el.remove(); if (r._shape) r._shape.remove();
+  delete doc.text[r.id]; delete doc.fit[r.id]; emit("text:" + r.id); layoutPage(p); updateCount(); pageChanged(p);
 }
 function pageSpacing(p) { const s = doc.pages[p].regions.filter(r => r.kind === "lines" && r.ys.length > 1).map(r => r.sp).sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 24; }
 function convertKind(p, r, nk) {
