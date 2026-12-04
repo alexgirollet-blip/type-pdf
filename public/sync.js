@@ -116,7 +116,7 @@ window.Sync = (() => {
     if (k.startsWith("edit:")) { const v = doc.edits && doc.edits[k.slice(5)]; return v ? JSON.stringify(v) : null; }
     if (k.startsWith("flag:")) return doc.flags && doc.flags[k.slice(5)] ? JSON.stringify(doc.flags[k.slice(5)]) : null;
     let m;
-    if ((m = k.match(/^page:(\d+)$/))) { const P = doc.pages[+m[1]]; if (!P) return null; return JSON.stringify({ w: P.w, h: P.h, rot: P.rot, hasText: P.hasText, ocr: P.ocr, items: P.items, qs: P.qs, qv: P.qv, cv: P.cv, dv: P.dv, regions: P.regions.map(cleanRegion) }); }
+    if ((m = k.match(/^page:(\d+)$/))) { const P = doc.pages[+m[1]]; if (!P || P.pend) return null; return JSON.stringify({ w: P.w, h: P.h, rot: P.rot, hasText: P.hasText, ocr: P.ocr, items: P.items, qs: P.qs, qv: P.qv, cv: P.cv, dv: P.dv, regions: P.regions.map(cleanRegion) }); }
     if ((m = k.match(/^text:(.+)$/))) return doc.text[m[1]] ? JSON.stringify(doc.text[m[1]]) : null;
     if ((m = k.match(/^s:(\d+):(.+)$/))) { const s = (doc.strokes[+m[1]] || []).find(q => q.id === m[2]); if (!s || s._live) return null; const { _live, ...rest } = s; return JSON.stringify(rest); }
     return null;
@@ -128,7 +128,7 @@ window.Sync = (() => {
     if (doc.aiExport) ks.push("aiexport"); if (doc.marking) ks.push("marking"); if (doc.markingPrev) ks.push("markingPrev");
     for (const k of Object.keys(doc.flags || {})) ks.push("flag:" + k);
     for (const k of Object.keys(doc.edits || {})) ks.push("edit:" + k);
-    doc.pages.forEach((P, p) => { if (P && P.regions) ks.push("page:" + p); });
+    doc.pages.forEach((P, p) => { if (P && P.regions && !P.pend) ks.push("page:" + p); });
     for (const k of Object.keys(doc.text)) ks.push("text:" + k);
     for (const [p, arr] of Object.entries(doc.strokes)) for (const s of arr || []) ks.push(`s:${p}:${s.id}`);
     return ks;

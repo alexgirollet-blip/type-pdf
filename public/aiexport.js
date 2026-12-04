@@ -14,6 +14,7 @@
 let aiCache = null;   // { id, pages: [{ items, tags, cover }] }
 async function aiPrep() {
   if (window.Studio && Studio.pagesReady) await Studio.pagesReady();
+  if (typeof readingActive !== "undefined" && readingActive) { busy(true, "Finishing reading the paper…"); await readingDone; busy(false); }
   if (!doc || !pdf) return;
   if (aiCache && aiCache.id === doc.id && aiCache.pages.length === doc.pages.length) return;
   const pages = [];

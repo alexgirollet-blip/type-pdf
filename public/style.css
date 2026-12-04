@@ -1011,3 +1011,10 @@ button.pageind:hover{background:rgba(20,26,24,.95)}
 .flagfloat.aifloat:hover{background:var(--primary-soft)}
 .askctx .box{background:color-mix(in srgb,#e07a1f 14%,transparent);color:#a4530b;font-weight:650;display:inline-flex;align-items:center;gap:4px}
 .askctx .box button{border:0;background:none;color:inherit;cursor:pointer;padding:0 2px;font:700 12px var(--ui);min-height:0;min-width:0}
+
+/* reading the rest of a long paper in the background */
+.readpill{position:absolute;z-index:26;left:calc(var(--side-w) + max(14px,env(safe-area-inset-left)));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;
+  background:var(--glass-strong);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);border:1px solid var(--glass-edge);box-shadow:var(--shadow-1);font-size:12.5px;color:var(--muted);overflow:hidden;animation:popin .25s var(--ease);transition:opacity .6s}
+.readpill b{color:var(--fg);font-variant-numeric:tabular-nums}
+.readpill i{position:absolute;left:0;bottom:0;height:2px;width:var(--f);background:var(--grad);transition:width .3s var(--ease)}
+.readpill.done{opacity:0}

@@ -286,6 +286,14 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   ok(wrote === "I = V/R = 1.4/150 = 9.3×10⁻³ A", "the agent's answer goes into that box", wrote);
   await pg.evaluate(() => Ask.close());
 
+  const ao = await pg.evaluate(() => {
+    const chatty = "Here are the completed values for the table using C = (A × ε₀ × εr) ÷ d, broken down row by row:\n• Row 1: C = (2.7×10⁻⁵ × 8.85×10⁻¹² × 86) ÷ 0.003 = 6.8×10⁻¹² F\nWhat is the maximum value on your charging graph?";
+    const r = { kind: "lines", x0: 70, x1: 520, ys: [100, 126], sp: 26 };
+    return { only: Ask.answerOnly(chatty), room: Ask.roomOf(r), fit: Ask.fitRoom(Array(80).fill("word").join(" "), r).split(/\s+/).length };
+  });
+  ok(ao.only === "Row 1: C = (2.7×10⁻⁵ × 8.85×10⁻¹² × 86) ÷ 0.003 = 6.8×10⁻¹² F", "Put answer in box keeps the working, not the AI's chat or its question back", ao.only);
+  ok(ao.room >= 20 && ao.room <= 34 && ao.fit <= Math.ceil(ao.room * 1.35), "it knows roughly how much fits, and doesn't overfill the box", ao);
+
   console.log("Answer lines beside a diagram");
   const pg2 = await ctx.newPage();
   await pg2.goto(URL_); await pg2.setInputFiles("#file", path.join(__dirname, "../docs/examples/diagram-lines.pdf"));
