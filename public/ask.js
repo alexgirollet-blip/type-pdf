@@ -107,6 +107,36 @@ const Ask = window.Ask = (() => {
   let lastBox = null;
   document.addEventListener("focusin", e => { const t = e.target; if (t && t.classList && t.classList.contains("ans") && t.dataset.rid) lastBox = { id: t.dataset.rid, at: Date.now() }; });
   const lastOf = () => { if (!lastBox || Date.now() - lastBox.at > 15 * 60e3) return null; const r = findRegion(lastBox.id), p = r ? pageOfRegion(r) : -1; return p >= 0 ? { p, r } : null; };
+  // roughly how many words fit in an answer space (typed at the paper's usual size)
+  function roomOf(r) {
+    const perLine = Math.max(1, Math.round((r.x1 - r.x0) / 32));
+    if (r.kind === "lines") return Math.max(perLine, ((r.ys || []).length || 1) * perLine);
+    if (r.kind === "cell") return Math.max(1, Math.min(6, perLine));
+    return Math.max(perLine, Math.floor((r.y1 - r.y0) / 17) * perLine);
+  }
+  // keep within the room (with some slack: the text shrinks a little to fit): whole lines, then whole words
+  function fitRoom(text, r) {
+    const cap = Math.ceil(roomOf(r) * 1.35), words = text.split(/\s+/).filter(Boolean);
+    if (words.length <= cap) return text;
+    let out = [], n = 0;
+    for (const line of text.split("\n")) { const w = line.split(/\s+/).filter(Boolean).length; if (n + w > cap) { if (!out.length) out.push(line.split(/\s+/).slice(0, cap).join(" ")); break; } out.push(line); n += w; }
+    return out.join("\n");
+  }
+  // from a chatty reply, just the answer and the working: no lead-in ("Here are the values…"), no questions back
+  function answerOnly(t) {
+    const blocks = parseAgent(t); if (blocks && blocks.actions && blocks.actions.length) return blocks.actions.map(a => a.text).join("\n");
+    const chat = /^(here('s| is| are)|sure|great|ok(ay)?|of course|let'?s|i'?ve|i have|i'?ll|you('ve| have| can| need| want| should)?|this (is|means|shows)|that('s| is)|so,? you|remember|hope|if you|note|first,? (we|you)|now,? (we|you)|well done|good (question|start)|looking at|ah,?)\b/i;
+    const lines = plainText(t).split("\n").map(l => l.replace(/^\s*[•\-*]\s+/, "").trimEnd());
+    const keep = lines.filter((l, k) => {
+      const s2 = l.trim(); if (!s2) return false;
+      const mathy = /[=×÷√^²³⁻₀-₉]|\d\s*[a-zA-ZΩμ]{0,3}\s*$|\d[.,]\d/.test(s2);
+      if (/\?\s*$/.test(s2) && !mathy) return false;                       // a question back to you
+      if (chat.test(s2) && (/:\s*$/.test(s2) || !/=\s*[−\-]?\d/.test(s2))) return false;    // chat (unless it ends in a result)
+      if (/:\s*$/.test(s2) && !mathy && k === 0) return false;             // "…, broken down row by row:"
+      return true;
+    });
+    return (keep.length ? keep : lines).join("\n").trim();
+  }
   function spacesList() {
     const host = $("#pages"), cur = currentPage(), map = {}, idx = labelIndex();
     const top = host.scrollTop, bottom = top + host.clientHeight;
@@ -115,7 +145,7 @@ const Ask = window.Ask = (() => {
     doc.pages.forEach((P, p) => (P.regions || []).filter(r => r.kind !== "choice").sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0).forEach(r => {
       const id = "S" + (++n); map[id] = { p, r };
       const lab = qName(labelAt(idx, p, r.y0 + 6)), t = (doc.text[r.id] || "").replace(/[\u2061\u2063]/g, "");
-      const size = r.kind === "lines" ? `${(r.ys || []).length || 1} printed line${(r.ys || []).length === 1 ? "" : "s"}` : r.kind === "cell" ? "a table cell" : "a box";
+      const size = (r.kind === "lines" ? `${(r.ys || []).length || 1} printed line${(r.ys || []).length === 1 ? "" : "s"}` : r.kind === "cell" ? "a table cell" : "a box") + `, room for about ${roomOf(r)} words`;
       const picked = target === r.id, last = !target && lastBox && lastBox.id === r.id;
       const full = `${id}: ${lab}, page ${p + 1}, ${size}. Now: ${t.trim() ? JSON.stringify(t.slice(0, 400)) : "(empty)"}${picked ? "   ← THE ONE THEY PICKED: work in this space" : last ? "   ← the one they were last typing in" : ""}`;
       if (picked || last) rows.now.unshift(full);
@@ -170,7 +200,7 @@ const Ask = window.Ask = (() => {
   function render() {
     const box = $("#askLog"); if (!box || !doc) return;
     const list = chats.get(doc.id) || [];
-    box.innerHTML = list.length ? list.map((m, i) => m.thinking ? `<div class="mkmsg assistant thinking" aria-label="Thinking"><i></i><i></i><i></i></div>` : `<div class="mkmsg ${m.role}">${m.role === "assistant" ? richText(m.text) : link(html(m.text)).replace(/\n/g, "<br>")}${m.role === "assistant" && !m.done && m.text && m.text !== "…" && (targetOf() || lastOf()) ? `<div class="agentdone"><button type="button" data-put="${i}" title="Put this answer in the box you were working in (you can undo it)">✍️ Put in box</button></div>` : ""}${m.done ? `<div class="agentdone">✍️ ${html(m.done)}${m.undo && m.undo.length ? ` <button type="button" data-undo="${i}">${m.undone ? "Redo" : "Undo"}</button>` : ""}</div>` : ""}${m.by ? `<small>${html(m.by)}</small>` : ""}</div>`).join("")
+    box.innerHTML = list.length ? list.map((m, i) => m.thinking ? `<div class="mkmsg assistant thinking" aria-label="Thinking"><i></i><i></i><i></i></div>` : `<div class="mkmsg ${m.role}">${m.role === "assistant" ? richText(m.text) : link(html(m.text)).replace(/\n/g, "<br>")}${m.role === "assistant" && !m.done && m.text && m.text !== "…" && (targetOf() || lastOf()) ? `<div class="agentdone"><button type="button" data-put="${i}" title="Put the answer and working from this reply in the box you were working in (not the chat; you can undo it)">✍️ Put answer in box</button></div>` : ""}${m.done ? `<div class="agentdone">✍️ ${html(m.done)}${m.undo && m.undo.length ? ` <button type="button" data-undo="${i}">${m.undone ? "Redo" : "Undo"}</button>` : ""}</div>` : ""}${m.by ? `<small>${html(m.by)}</small>` : ""}</div>`).join("")
       : `<p class="note">Ask while you work: "give me a hint for this one", "is my answer right so far?", "what does 'specific heat capacity' mean?", "which page is the electric fields question on?". The question you're on (and a picture of it) goes with what you ask.</p>`;
     box.scrollTop = box.scrollHeight;
   }
@@ -237,8 +267,8 @@ const Ask = window.Ask = (() => {
         let t = map[String(a.space || "").toUpperCase()];
         if (!t && /^(this|here|it|current|picked)$/i.test(String(a.space || "").trim())) t = targetOf() || lastOf();
         if (!t) continue;
-        const cur = doc.text[t.r.id] || "";
-        put(t.p, t.r, a.do === "append" && cur.trim() ? cur.replace(/\s+$/, "") + "\n" + text : text);
+        const cur = doc.text[t.r.id] || "", add = fitRoom(text, t.r);
+        put(t.p, t.r, a.do === "append" && cur.trim() ? cur.replace(/\s+$/, "") + "\n" + add : add);
       } else if (a.do === "new") {
         // a new box under that question: the first clear area below its printed words
         const e = labelIndex().find(x => qName(x.label).replace(/\s+/g, "").toLowerCase() === ("Q" + String(a.question || "").replace(/^q/i, "")).replace(/\s+/g, "").toLowerCase() || x.label === a.question);
@@ -259,7 +289,7 @@ const Ask = window.Ask = (() => {
   function putReply(i) {
     const m = (chats.get(doc.id) || [])[i], T = targetOf() || lastOf(); if (!m || !T) return;
     const ta = elFor(T.r); if (!ta) return;
-    const text = plainText(m.text), before = doc.text[T.r.id] || "", after = before.trim() ? before.replace(/\s+$/, "") + "\n" + text : text;
+    const text = fitRoom(answerOnly(m.text), T.r), before = doc.text[T.r.id] || "", after = before.trim() ? before.replace(/\s+$/, "") + "\n" + text : text;
     ta.value = after; ta.dispatchEvent(new Event("input", { bubbles: true }));
     m.undo = [{ id: T.r.id, before, after }]; m.done = "Put in the box."; flashRegions([[T.p, T.r]]);
     if (!views[T.p] || !views[T.p].visible) scrollToShow(T.p, T.r);
@@ -336,5 +366,5 @@ const Ask = window.Ask = (() => {
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
   });
   $("#askLog").addEventListener("click", e => { const b = e.target.closest(".pglink"); if (b) goToPage(+b.dataset.p); const u = e.target.closest("[data-undo]"); if (u) undoAgent(+u.dataset.undo); const pb = e.target.closest("[data-put]"); if (pb) putReply(+pb.dataset.put); });
-  return { parseAgent, unLatex, plainText, putReply, openFor, get target() { return target; }, open, close, send, context, here, questionAt, spacesList, agentApply, setMode, get mode() { return mode; } };
+  return { answerOnly, roomOf, fitRoom, parseAgent, unLatex, plainText, putReply, openFor, get target() { return target; }, open, close, send, context, here, questionAt, spacesList, agentApply, setMode, get mode() { return mode; } };
 })();

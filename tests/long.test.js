@@ -19,6 +19,10 @@ const ok = (cond, what, extra) => { console.log((cond ? "  ok   " : "  FAIL ") +
   await pg.setInputFiles("#file", PDF);
   await pg.waitForSelector("#editor:not([hidden])", { timeout: 600000 });
   const tOpen = Date.now() - t0;
+  const early = await pg.evaluate(() => doc.pages.filter(P => P.pend).length);
+  ok(early > 100, "it opens before every page is read (the rest are read in the background)", early);
+  const tBg = Date.now(); await pg.evaluate(() => readingDone); console.log(`  (the rest read in the background in ${((Date.now() - tBg) / 1000).toFixed(1)} s)`);
+  ok(await pg.evaluate(() => !doc.pages.some(P => P.pend)), "and in the background every page gets read");
   await pg.waitForTimeout(1500);
   const st = () => pg.evaluate(() => ({
     pages: views.length, regions: doc.pages.reduce((s, P) => s + P.regions.length, 0),

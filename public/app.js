@@ -180,22 +180,36 @@ async function openDoc(d, fresh = false) {
   if (window.Sync && (Sync.user || doc.shared)) { busy(true, doc.shared ? "Joining…" : "Syncing…"); await Sync.attach(doc).catch(e => console.warn(e)); }
   if (doc.pdfNew && doc.pdfNew !== doc.pdf) await fetchReplacedPdf();
   await smxInfo().catch(e => console.warn("smx", e));
-  const need = [];
-  for (let i = 0; i < pdf.numPages; i++) if (!doc.pages[i] || !doc.pages[i].regions || (doc.pages[i].dv !== DV && untouched(i))) need.push(i);
-  for (let k = 0; k < need.length; k++) {
-    const i = need[k];
-    busy(true, `Finding answer spaces… page ${i + 1} of ${pdf.numPages}`, k / need.length);
-    const old = doc.pages[i];
-    let P = await detectPage(i, old);
-    // a page found by the last version keeps its spaces unless the new finder only joins lines that belong together
-    // or drops a stray line on a drawing: spaces fixed by hand in Boxes are never lost
-    if (old && old.regions && old.regions.length && (old.dv || 0) >= 5 && !onlyJoins(old.regions, P.regions)) P = { ...old, dv: DV };
-    doc.pages[i] = P;
+  // pages not looked at yet (or only partly, last time): the ones around where you were are done now, the rest in the
+  // background while you work, saved as they go, so a long paper opens at once and is only ever read once
+  const need = [], migrate = [];
+  for (let i = 0; i < pdf.numPages; i++) {
+    const P = doc.pages[i];
+    if (!P || !P.regions || P.pend) need.push(i);
+    else if (P.dv !== DV && untouched(i)) migrate.push(i);       // found by an older finder: looked at again quietly
+  }
+  const v0 = loadView(), start = clamp(v0 ? v0.p | 0 : 0, 0, Math.max(0, pdf.numPages - 1));
+  const now = need.length <= 12 ? need : need.filter(i => i >= start - 1 && i <= start + 3);
+  for (let k = 0; k < now.length; k++) {
+    const i = now[k];
+    busy(true, `Finding answer spaces… page ${i + 1} of ${pdf.numPages}`, k / now.length);
+    doc.pages[i] = await detectPage(i, doc.pages[i]);
     emit("page:" + i);
   }
-  if (doc.pages.some(P => P && P.cv !== CV)) await findChoices().catch(e => console.warn("choices", e));
-  linkChoicesAcrossPages();
-  if (doc.pages.some(needsQuestions)) { busy(true, "Finding the questions…"); await findQuestions().catch(e => console.warn("questions", e)); }
+  const later = need.filter(i => !now.includes(i));
+  if (later.length) {
+    busy(true, "Opening…", null);
+    await Promise.all(later.map(async i => {             // a light stand-in of the right size until the page is read
+      if (doc.pages[i] && doc.pages[i].pend) return;
+      const pg = await pdf.getPage(i + 1), vp = pg.getViewport({ scale: 1 });
+      doc.pages[i] = { w: vp.width, h: vp.height, rot: pg.rotate || 0, regions: [], items: [], hasText: false, gaps: {}, qs: [], qv: QV, cv: CV, pend: 1 };
+    }));
+  }
+  if (!later.length) {
+    if (doc.pages.some(P => P && P.cv !== CV)) await findChoices().catch(e => console.warn("choices", e));
+    linkChoicesAcrossPages();
+    if (doc.pages.some(needsQuestions)) { busy(true, "Finding the questions…"); await findQuestions().catch(e => console.warn("questions", e)); }
+  } else linkChoicesAcrossPages();
   linkContinuations();
   if (!doc.font) { const name = await detectFont().catch(() => ""); doc.font = { key: matchFont(name) || FONT_DEFAULT, auto: true, detected: name || "" }; emit("font"); }
   await applyFont(false); applyAnsStyle();
@@ -210,13 +224,58 @@ async function openDoc(d, fresh = false) {
   if (v) restoreView(v);
   requestAnimationFrame(pageIndicator);
   if (!v || !v.tv || !v.tool || v.tool === "boxes") { setTool(deviceDefaultTool()); toolAuto = true; }
-  if (fresh || need.length) scheduleSave();
-  if (fresh) toast(`Found ${totalRegions()} answer spaces on ${pdf.numPages} pages. Use Boxes to add any that were missed.`, 5000);
+  if (fresh || now.length) scheduleSave();
+  if (fresh && !later.length) toast(`Found ${totalRegions()} answer spaces on ${pdf.numPages} pages. Use Boxes to add any that were missed.`, 5000);
+  if (later.length || migrate.length) readInBackground(doc, later, migrate, fresh);
   if (window.Sync) Sync.live();
   if (window.Marking) { $("#marksPop").hidden = true; Marking.refresh(); }
   if (window.AIMark && doc.inbox && Object.keys(doc.inbox).length) setTimeout(() => AIMark.fromInbox(), 300);      // marks that arrived while the paper was closed
 }
 
+// ---- reading the rest of a long paper in the background: pages near where you are first, saved every few pages ----
+let readingDone = Promise.resolve(), readingActive = false;
+function readInBackground(d, todo, migrate, fresh) {
+  const pill = document.createElement("div"); pill.className = "readpill"; pill.setAttribute("role", "status");
+  const total = todo.length + migrate.length; let done = 0;
+  const show = () => { pill.innerHTML = `<span>${todo.length ? "Finding answer spaces" : "Checking answer spaces"}</span><b>${done}/${total}</b><i style="--f:${(done / Math.max(1, total)) * 100}%"></i>`; };
+  if (todo.length) { show(); $("#editor").appendChild(pill); }      // a quiet re-check needs no sign of it
+  const rest = [...todo], old = [...migrate];
+  readingActive = true;
+  readingDone = (async () => {
+    const rest0 = rest.length;
+    while ((rest.length || old.length) && doc === d) {
+      await new Promise(r => (window.requestIdleCallback || setTimeout)(r, { timeout: 120 }));
+      if (doc !== d) return;
+      // the page you're looking at (or near) first
+      const cur = currentPage(), pick = list => { let b = 0; list.forEach((i, k) => { if (Math.abs(i - cur) < Math.abs(list[b] - cur)) b = k; }); return Math.abs(list[b] - cur) <= 3 ? b : 0; };
+      if (rest.length) {
+        const i = rest.splice(pick(rest), 1)[0], was = doc.pages[i];
+        if (!was || !was.pend) { done++; continue; }               // filled in meanwhile (another device)
+        try { const P = await detectPage(i, was); if (doc !== d || doc.pages[i] !== was) continue; doc.pages[i] = P; if (views[i]) rebuildPageFields(i); emit("page:" + i); }
+        catch (e) { console.warn("page " + (i + 1), e); }
+      } else {
+        const i = old.shift(), was = doc.pages[i];
+        if (!was || was.dv === DV || !untouched(i)) { done++; continue; }
+        try {
+          const P = await detectPage(i, was); if (doc !== d || doc.pages[i] !== was) continue;
+          // spaces fixed by hand are never lost: only lines joining up, or a stray line on a drawing going, are taken
+          if (was.regions.length && !onlyJoins(was.regions, P.regions)) was.dv = DV; else { doc.pages[i] = P; if (views[i]) rebuildPageFields(i); }
+          emit("page:" + i);
+        } catch (e) { console.warn("page " + (i + 1), e); }
+      }
+      done++; if (pill.isConnected) show();
+      if (done % 8 === 0) scheduleSave();
+    }
+    if (doc !== d) return;
+    if (doc.pages.some(P => P && P.cv !== CV)) await findChoices().catch(e => console.warn("choices", e));
+    linkChoicesAcrossPages();
+    if (doc.pages.some(needsQuestions)) await findQuestions().catch(e => console.warn("questions", e));
+    linkContinuations(); updateCount(); scheduleSave();
+    if (window.Studio && Studio.pagesChanged) Studio.pagesChanged();
+    if (pill.isConnected) { pill.classList.add("done"); setTimeout(() => pill.remove(), 900); }
+    if (fresh && rest0) toast(`Found ${totalRegions()} answer spaces on ${pdf.numPages} pages. Use Boxes to add any that were missed.`, 5000);
+  })().catch(e => { console.warn(e); pill.remove(); }).finally(() => { readingActive = false; });
+}
 // is the newly found set of spaces the old one with only lines joined up (and lone lines on drawings dropped)?
 function onlyJoins(oldR, newR) {
   const near = (a, b) => Math.abs(a - b) < 1.5;

@@ -145,6 +145,8 @@ async function ask(env, p, system, msgs, { json, maxTokens = 12000, timeout = 12
         res = { ok: true };
       }
       if (res.ok) {
+        // cut off at the length limit (a thinking model can spend most of it thinking): ask again with far more room once
+        if (out && String(out).trim() && /length|max_tokens|MAX_TOKENS/i.test(finish || "") && !o.cutRetry) { o.cutRetry = true; o.max = Math.min(Math.max(o.max * 3, 6000), 12000); continue; }
         if (out && String(out).trim()) return String(out);
         // nothing but thinking: give it more room once
         if (!o.thinkingBig && /length|max_tokens|MAX_TOKENS/i.test(finish || "length")) { o.thinkingBig = true; o.max = Math.max(o.max * 4, 4096); continue; }
@@ -238,7 +240,7 @@ export async function chat(env, settings, b) {
   let system = b.mode === "agent"
     // Agent mode: the student lets the AI write into the paper's answer spaces. It answers with JSON: a short reply
     // and a list of things to write; TypePDF puts them in the boxes (each can be undone)
-    ? `You are TypePDF's answer assistant in AGENT mode: a student is working through an exam paper and has let you write into its answer spaces. Do what they ask: write their dictated answer, tidy their working, fill in a model answer when they ask for one, or answer a question for them if that is what they ask. Use the exam board's language, set out as a student would write it in the space, in plain text with Unicode maths (×, ÷, ², ³, √, θ, π, ⁻¹, subscripts like H₂O). Keep to the size of the space (about 10 words per printed line).\n\nThe context lists the answer spaces with ids (S1, S2, …): those ON SCREEN NOW first (use these unless the student clearly means another question), then NEARBY PAGES, then a short list of the rest. Answer in exactly this plain format (no JSON, no markdown, no LaTeX):\nREPLY: one or two friendly sentences saying what you did (or asking what they meant)\nthen, for each answer space you write in, a block:\nWRITE S3:\nthe text to put in that space (it replaces what's there), as many lines as it needs\nEND\nUse APPEND S3: instead of WRITE to add after what's already there, and NEW 4(b): (the question's number) to make a new box under a question that has no space. Only use ids from the context. If the context marks a space as THE ONE THEY PICKED or the one they were last typing in, and they say "this", "here" or "it", that's the space. If they only asked a question and want nothing written, give just the REPLY line. Never change a space they didn't ask about.`
+    ? `You are TypePDF's answer assistant in AGENT mode: a student is working through an exam paper and has let you write into its answer spaces. Do what they ask: write their dictated answer, tidy their working, fill in a model answer when they ask for one, or answer a question for them if that is what they ask. Use the exam board's language, set out as a student would write it in the space, in plain text with Unicode maths (×, ÷, ², ³, √, θ, π, ⁻¹, subscripts like H₂O). Each space says how many words it has room for: never write more than that. Only the answer and working go in a space, exactly as a student would write them in the exam (no "Here is…", no explanations to the student, no questions back); anything you want to say to the student goes in REPLY.\n\nThe context lists the answer spaces with ids (S1, S2, …): those ON SCREEN NOW first (use these unless the student clearly means another question), then NEARBY PAGES, then a short list of the rest. Answer in exactly this plain format (no JSON, no markdown, no LaTeX):\nREPLY: one or two friendly sentences saying what you did (or asking what they meant)\nthen, for each answer space you write in, a block:\nWRITE S3:\nthe text to put in that space (it replaces what's there), as many lines as it needs\nEND\nUse APPEND S3: instead of WRITE to add after what's already there, and NEW 4(b): (the question's number) to make a new box under a question that has no space. Only use ids from the context. If the context marks a space as THE ONE THEY PICKED or the one they were last typing in, and they say "this", "here" or "it", that's the space. If they only asked a question and want nothing written, give just the REPLY line. Never change a space they didn't ask about.`
     : b.mode === "help"
     // Ask while working: the question the student is on, plus an index of the whole paper (and search results for
     // the words in their question) so "which page is the electric fields question on?" can be answered
@@ -249,7 +251,7 @@ export async function chat(env, settings, b) {
   if (!msgs.length || msgs[msgs.length - 1].role !== "user") throw err(400, "Ask a question first.");
   // a picture of what's on screen (the question, a diagram, their handwriting) goes with the latest question
   if (typeof b.image === "string" && /^[A-Za-z0-9+/=]+$/.test(b.image.slice(0, 200)) && b.image.length < 1400000) msgs[msgs.length - 1].images = [{ mime: "image/jpeg", data: b.image }];
-  const maxTokens = b.mode === "agent" ? 2500 : 1500;
+  const maxTokens = b.mode === "agent" ? 4000 : 3000;
   system += plainMaths;
   try { return await run(env, settings, system, msgs, { maxTokens, deadline: Date.now() + 90000 }); }
   catch (e) {
