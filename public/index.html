@@ -12,6 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..800&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="calc/calc.css">
 <script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -69,7 +70,9 @@
         <select id="pfSubj" aria-label="Subject"><option value="">Subject…</option></select>
         <input id="pfQ" type="search" placeholder="e.g. AQA physics paper 1 2019 mark scheme" aria-label="Search past papers" autocomplete="off" enterkeyhint="search">
         <button type="submit">Search</button>
+        <span class="pflevel" id="pfLevel" role="group" aria-label="Level"><button type="button" data-level="alevel" aria-pressed="true">A level</button><button type="button" data-level="gcse" aria-pressed="false" title="GCSE and IGCSE papers">GCSE</button></span>
       </form>
+      <div class="pftags pfpresets" id="pfPresets" hidden></div>
       <p class="pfnote" id="pfNote"></p>
       <div class="pftags" id="pfTags"></div>
       <ul class="pflist" id="pfList"></ul>
@@ -581,6 +584,11 @@
 <script src="studio.js"></script>
 <script src="maths.js"></script>
 <script src="refsheet.js"></script>
+<script src="calc/engine.js"></script>
+<script src="calc/editor.js"></script>
+<script src="calc/models.js"></script>
+<script src="calc/core.js"></script>
+<script src="calc/panel.js"></script>
 <script>fetch("/api/config").then(r => r.json()).then(c => { if (c.hubUrl) HubDock.init(c.hubUrl); }).catch(() => {});</script>
 </body>
 </html>

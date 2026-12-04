@@ -373,10 +373,10 @@ async function api(req, env, url, ctx) {
     } catch (e) { return bad(String(e.message || e), 502); }
   }
   if (path === "/api/pmt/subjects") {
-    try { return json({ subjects: await pmtSubjects() }); } catch (e) { return bad(String(e.message || e), 502); }
+    try { return json({ subjects: await pmtSubjects(url.searchParams.get("level") === "gcse" ? "gcse" : "alevel") }); } catch (e) { return bad(String(e.message || e), 502); }
   }
   if (path === "/api/pmt/search") {
-    try { const r = await pmtSearch(url.searchParams.get("q") || "", url.searchParams.get("subject") || ""); return r.error ? bad(r.error, 502) : json(r); }
+    try { const r = await pmtSearch(url.searchParams.get("q") || "", url.searchParams.get("subject") || "", url.searchParams.get("level") === "gcse" ? "gcse" : "alevel"); return r.error ? bad(r.error, 502) : json(r); }
     catch (e) { return bad(String(e.message || e), 502); }
   }
   if (path === "/api/fetch-pdf") {
