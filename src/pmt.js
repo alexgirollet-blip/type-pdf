@@ -1,4 +1,4 @@
-// Past paper finder: searches Physics & Maths Tutor's (physicsandmathstutor.com) A-level past paper pages.
+// Past paper finder: searches Physics & Maths Tutor's (physicsandmathstutor.com) A-level, or GCSE and IGCSE, past paper pages.
 //
 // PMT has no search API, so this reads its own listing pages, only as far as a search needs:
 //   1. the past papers page          → A-level subjects
@@ -47,9 +47,9 @@ const ALIASES = {
   cs: "computer science computing", computing: "computer science", compsci: "computer science", comp: "computer",
   chem: "chemistry", bio: "biology", phys: "physics", econ: "economics", eco: "economics", psych: "psychology", geog: "geography",
   english: "english", lit: "literature", lang: "language", bus: "business", stats: "statistics", mech: "mechanics",
-  edexcel: "edexcel pearson", pearson: "edexcel", cie: "cie cambridge caie", caie: "cie cambridge", ocr: "ocr", aqa: "aqa", wjec: "wjec eduqas", eduqas: "eduqas wjec",
+  edexcel: "edexcel pearson", pearson: "edexcel", igcse: "igcse international", "4ma1": "edexcel igcse", "4mb1": "edexcel igcse", "4pm1": "edexcel igcse further", cie: "cie cambridge caie", caie: "cie cambridge", ocr: "ocr", aqa: "aqa", wjec: "wjec eduqas", eduqas: "eduqas wjec",
 };
-const BOARDS = ["aqa", "ocr", "edexcel", "pearson", "wjec", "eduqas", "cie", "caie", "cambridge", "ccea", "iaal", "ial", "international"];
+const BOARDS = ["aqa", "ocr", "edexcel", "pearson", "wjec", "eduqas", "cie", "caie", "cambridge", "ccea", "iaal", "ial", "international", "igcse", "4ma1", "4mb1", "4pm1"];
 const NUM_WORDS = { one: "1", two: "2", three: "3", four: "4" };
 
 function parseQuery(q) {
@@ -57,11 +57,13 @@ function parseQuery(q) {
   const words = raw.split(" ").filter(Boolean).map(w => NUM_WORDS[w] || w);
   const year = (raw.match(/\b(19[89]\d|20[0-4]\d)\b/) || [])[1] || "";
   const type = /\b(ms|mark ?schemes?|marks?|answers?)\b/.test(raw) ? "ms" : /\b(er|examiner|reports?)\b/.test(raw) ? "er" : /\b(qp|question ?papers?|questions?)\b/.test(raw) ? "qp" : "";
-  const series = (raw.match(/\b(june|jun|summer|may|november|nov|october|oct|january|jan|winter|specimen|sample|sams?)\b/) || [])[1] || "";
+  const series = (raw.match(/\b(june|jun|summer|may|november|nov|october|oct|january|jan|winter|march|mar|specimen|sample|sams?)\b/) || [])[1] || "";
   const paper = (raw.match(/\b(?:paper|p|component|comp|unit)\s?(\d{1,2}[a-z]?)\b/) || [])[1] || "";
-  const ignore = new Set(["a", "level", "alevel", "as", "past", "paper", "papers", "pmt", "the", "and", "for", "of", "qp", "ms", "mark", "scheme", "schemes", "question", "questions", "er", "examiner", "report", "reports", year, series, paper, "p" + paper, "component", "unit", "pdf"]);
+  const tier = /\b(foundation|found)\b|\b\d{1,2}f\b/.test(raw) ? "Foundation" : /\b(higher)\b|\b\d{1,2}h\b/.test(raw) ? "Higher" : "";
+  const spec = /\b4pm1\b|\bfurther\b/.test(raw) ? "Further" : /\b4mb1\b|\b(?:igcse|maths?|mathematics|spec(?:ification)?)\s+b\b/.test(raw) ? "B" : /\b4ma1\b|\b(?:igcse|maths?|mathematics|spec(?:ification)?)\s+a\b/.test(raw) ? "A" : "";
+  const ignore = new Set(["a", "b", "level", "alevel", "as", "gcse", "foundation", "found", "higher", "tier", "past", "paper", "papers", "pmt", "the", "and", "for", "of", "qp", "ms", "mark", "scheme", "schemes", "question", "questions", "er", "examiner", "report", "reports", year, series, paper, "p" + paper, "component", "unit", "pdf"]);
   const topic = words.filter(w => !ignore.has(w) && !/^\d+$/.test(w));
-  return { raw, words, year, type, series, paper, topic };
+  return { raw, words, year, type, series, paper: paper.replace(/[fh]$/, ""), topic, tier, spec, gcse: /\b(i?gcse|4ma1|4mb1|4pm1)\b/.test(raw) };
 }
 const expand = w => (w + " " + (ALIASES[w] || "")).trim().split(" ");
 // how well some text matches the topic words (subject, board …)
@@ -72,12 +74,17 @@ function score(text, topic) {
   return s;
 }
 
-// the A-level subjects PMT lists: [{ name, href }]
-export async function pmtSubjects() {
-  const root = await links(ROOT), seen = new Set();
-  return root.filter(l => samePmt(l.href) && /a-level/i.test(l.href + " " + l.text) && !isPdf(l.href) && new URL(l.href).pathname.replace(/\/$/, "") !== new URL(ROOT).pathname.replace(/\/$/, ""))
-    .map(l => ({ name: (l.text || slugWords(l.href)).replace(/\s*past papers?$/i, "").trim(), href: l.href }))
-    .filter(x => x.name && !seen.has(x.href) && seen.add(x.href));
+// the subjects PMT lists, A level ("alevel") or GCSE and IGCSE ("gcse"): [{ name, href }]
+export async function pmtSubjects(level = "alevel") {
+  const root = await links(ROOT), by = new Map(), want = level === "gcse" ? /\/past-papers\/gcse-/i : /a-level/i;
+  for (const l of root) {
+    if (!samePmt(l.href) || isPdf(l.href) || !want.test(level === "gcse" ? new URL(l.href).pathname : l.href + " " + l.text)) continue;
+    if (new URL(l.href).pathname.replace(/\/$/, "") === new URL(ROOT).pathname.replace(/\/$/, "")) continue;
+    const key = new URL(l.href).pathname.replace(/\/$/, ""), name = (l.text || "").replace(/\s*(past\s+)?papers?$/i, "").trim();
+    const had = by.get(key);
+    if (!had || (!had.text && name)) by.set(key, { name: name || slugWords(l.href).replace(/^past papers\s*/, ""), href: had ? had.href : l.href.replace(/([^/])$/, "$1/"), text: !!name });
+  }
+  return [...by.values()].map(({ name, href }) => ({ name: level === "gcse" ? name.replace(/^i?gcse[\s-]*/i, "").replace(/\b\w/, c => c.toUpperCase()) : name, href })).filter(x => x.name);
 }
 
 // tags for a PDF from its address and the page it was listed on
@@ -86,8 +93,28 @@ const boardOf = s => { for (const [re, n] of BOARD_NAMES) if (re.test(s)) return
 function tagsFor(url, text, where) {
   const path = decodeURIComponent(new URL(url).pathname), file = path.split("/").pop().replace(/\.pdf$/i, "");
   const segs = path.split("/").filter(Boolean), all = (path + " " + text + " " + where).toLowerCase();
-  let board = ""; for (const sg of segs) { board = boardOf(sg); if (board) break; }
+  const gcse = segs.some(sg => /^GCSE$/i.test(sg)) || /\bi?gcse\b/i.test(where);
+  let board = "", bseg = ""; for (const sg of segs) { board = boardOf(sg); if (board) { bseg = sg; break; } }
   if (!board) for (const w of where.split(/[\s·-]+/)) { board = boardOf(w); if (board) break; }
+  if (gcse) {
+    // GCSE and IGCSE: "Edexcel-IGCSE-A" → Edexcel IGCSE A, "Edexcel-A-Old" → Edexcel A (old), "CIE/…/International" → CIE IGCSE
+    const igcse = /igcse|international/i.test(path + " " + where);
+    if (!board) for (const w of where.split(/[\s·-]+/)) { board = boardOf(w); if (board) break; }
+    const spec = bseg.replace(/^[a-z]+[-\s]?/i, "").split(/[-\s]+/).filter(w => w && !/^igcse$/i.test(w));
+    const old = spec.some(w => /^old$/i.test(w)), specName = spec.filter(w => !/^old$/i.test(w)).join(" ");
+    const fromWhere = !specName && (where.match(/\bigcse[\s-](a|b|further)\b/i) || [])[1];
+    board = [board === "Edexcel IAL" ? "Edexcel" : board, igcse ? "IGCSE" : "", specName || (fromWhere ? fromWhere.replace(/^./, c => c.toUpperCase()) : ""), old ? "(old)" : ""].filter(Boolean).join(" ");
+    const pseg = segs.find(sg => /^(paper|component|unit)[-\s]?\d/i.test(sg)) || (where.match(/\b(paper|component|unit)\s?\d{1,2}[fh]?\b/i) || [])[0] || "";
+    const pm = /^(paper|component|unit)[-\s]?(\d{1,2})([fhr])?/i.exec(pseg) || [];
+    const tierL = (pm[3] || (file.match(/\((F|H)\)/) || [])[1] || "").toUpperCase();
+    const tier = tierL === "F" ? "Foundation" : tierL === "H" ? "Higher" : "";
+    const paper = pm[1] ? pm[1][0].toUpperCase() + pm[1].slice(1).toLowerCase() + " " + pm[2] + (/\(R\)/.test(file) ? "R" : "") : "";
+    const year = (file.match(/\b(19[89]\d|20[0-4]\d)\b/) || text.match(/\b(19[89]\d|20[0-4]\d)\b/) || [])[1] || "";
+    const kind = segs.includes("MS") || /\bms\b|mark ?scheme/i.test(file) ? "Mark scheme" : segs.includes("MA") || /\bma\b|model answer/i.test(file) ? "Model answers" : segs.includes("ER") || /\ber\b|examiner/i.test(file) ? "Examiner report" : segs.includes("QP") || /\bqp\b|question paper/i.test(file) ? "Question paper" : /insert|formula/i.test(file) ? "Insert" : "Other";
+    const sm = file.toLowerCase().match(/\b(june|may|november|october|january|march|specimen|sample|sams?)\b/);
+    const series = sm ? ({ june: "June", may: "June", november: "November", october: "October", january: "January", march: "March" }[sm[1]] || "Specimen") : "";
+    return { level: igcse ? "IGCSE" : "GCSE", board, paper, tier, year, kind, series, file };
+  }
   const pseg = segs.find(sg => /^(as[-\s]?)?(paper|component|unit|module)[-\s]?\d/i.test(sg)) || (where.match(/\b(paper|component|unit|module)\s?\d{1,2}[a-z]?\b/i) || [])[0] || "";
   const paper = pseg.replace(/^as[-\s]?/i, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").replace(/\b\w/, c => c.toUpperCase()).trim();
   // AS or the full A level: PMT lists both on the same pages ("AS-Paper-1", ".../AS/...", "AS Paper 1")
@@ -101,9 +128,11 @@ function tagsFor(url, text, where) {
 
 // search (free text, and/or a chosen subject): every PDF found, each with its tags. The words in the search that
 // name a board, paper, year, series or type come back as `hints`, which the page turns into selected tags.
-export async function pmtSearch(q, subjectHref) {
+export async function pmtSearch(q, subjectHref, level = "alevel") {
   const Q = parseQuery(q);
-  const subjects = await pmtSubjects();
+  if (Q.gcse || /\/past-papers\/gcse-/i.test(subjectHref || "")) level = "gcse";   // "edexcel igcse maths" finds GCSE papers from A level mode too
+  const gcse = level === "gcse";
+  const subjects = await pmtSubjects(level);
   if (!subjects.length) return { error: "Couldn't read Physics & Maths Tutor's list of subjects." };
   let subject = subjectHref && subjects.find(s => s.href === subjectHref);
   if (!subject) {
@@ -123,6 +152,7 @@ export async function pmtSearch(q, subjectHref) {
   const boardWords = Q.topic.filter(w => BOARDS.includes(w));
   const pageScore = l => {
     const t = (l.text + " " + slugWords(l.href)).toLowerCase(); let s = score(t, boardWords);
+    if (gcse && Q.spec) { const sp = Q.spec.toLowerCase(); if (new RegExp(`\\bigcse ${sp}\\b|\\b${sp === "further" ? "further" : "(edexcel|aqa|ocr) " + sp} (paper|unit)`).test(t)) s += 3; }
     if (Q.paper) { if (new RegExp(`\\b(paper|component|unit|p)\\s?0?${Q.paper}\\b`).test(t)) s += 3; else if (/\b(paper|component|unit)\s?\d/.test(t)) s -= 2; }
     return s;
   };
@@ -131,23 +161,29 @@ export async function pmtSearch(q, subjectHref) {
   for (const { l } of pages) {
     if (fetches >= 40) break;
     const ls = await links(l.href).catch(() => []); fetches++;
-    const where = l.text || slugWords(l.href);
+    const where = gcse ? [l.text, slugWords(l.href).replace(/^past papers\s*/, "")].filter(Boolean).join(" · ") : l.text || slugWords(l.href);
     collect(ls, where);
     if (!ls.some(x => isPdf(x.href))) {
       const more = under(ls, new URL(l.href).pathname.replace(/\/?$/, "/")).map(x => ({ x, s: pageScore(x) })).sort((a, b) => b.s - a.s).slice(0, 8);
       for (const { x } of more) { if (fetches >= 40) break; collect(await links(x.href).catch(() => []), where + " · " + (x.text || slugWords(x.href))); fetches++; }
     }
   }
-  const subj = subject.name.replace(/^a[- ]level\s*/i, "").trim();
+  const subj = subject.name.replace(/^(a[- ]level|i?gcse)\s*/i, "").trim();
   const seen = new Set(), results = [];
   for (const p of pdfs) {
     if (seen.has(p.url)) continue; seen.add(p.url);
     const t = tagsFor(p.url, p.text, p.where);
     const label = p.text && p.text.length > 3 && !/^(download|pdf|here)$/i.test(p.text) ? p.text : t.file;
-    results.push({ url: p.url, title: label, subject: subj, ...t, name: [t.board, subj, t.level === "AS" ? "AS" : "", t.paper, t.series, t.year, t.kind !== "Other" ? t.kind : ""].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 110) || t.file });
+    results.push({ url: p.url, title: label, subject: subj, ...t, name: [t.board, gcse && !/IGCSE/.test(t.board) ? "GCSE" : "", subj, t.level === "AS" ? "AS" : "", t.paper, t.tier, t.series, t.year, t.kind !== "Other" ? t.kind : ""].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 110) || t.file });
   }
-  const hints = { level: /\bas\b/.test(Q.raw) ? "AS" : "", board: boardOf(Q.topic.find(w => BOARDS.includes(w)) || ""), year: Q.year, kind: { qp: "Question paper", ms: "Mark scheme", er: "Examiner report" }[Q.type] || "", series: { jun: "June", june: "June", summer: "June", may: "June", nov: "November", november: "November", oct: "October", october: "October", jan: "January", january: "January", winter: "January", specimen: "Specimen", sample: "Specimen", sam: "Specimen", sams: "Specimen" }[Q.series] || "", paper: Q.paper };
-  return { subject: subj, subjectHref: subject.href, results, hints, partial: fetches >= 40 };
+  // GCSE boards carry a spec ("Edexcel IGCSE A"): the hint is every board the search's words fit
+  let board = boardOf(Q.topic.find(w => BOARDS.includes(w) && !/^(igcse|4[mp][ab]1)$/.test(w)) || "");
+  if (gcse) {
+    const base = board || (/\b4[mp][ab1]1?\b/.test(Q.raw) ? "Edexcel" : ""), ig = /\bigcse|4[mp][ab]1\b/.test(Q.raw);
+    board = base || ig || Q.spec ? [...new Set(results.map(x => x.board))].filter(b => (!base || b.startsWith(base)) && (!ig || /IGCSE/.test(b)) && (!Q.spec || new RegExp(`\\b${Q.spec}\\b`).test(b))) : [];
+  }
+  const hints = { level: /\bas\b/.test(Q.raw) ? "AS" : gcse && /\bigcse|4[mp][ab]1\b/.test(Q.raw) ? "IGCSE" : gcse && /\bgcse\b/.test(Q.raw) ? "GCSE" : "", board, tier: Q.tier, year: Q.year, kind: { qp: "Question paper", ms: "Mark scheme", er: "Examiner report" }[Q.type] || "", series: { jun: "June", june: "June", summer: "June", may: "June", nov: "November", november: "November", oct: "October", october: "October", jan: "January", january: "January", winter: "January", mar: "March", march: "March", specimen: "Specimen", sample: "Specimen", sam: "Specimen", sams: "Specimen" }[Q.series] || "", paper: Q.paper };
+  return { subject: subj, subjectHref: subject.href, level, results, hints, partial: fetches >= 40 };
 }
 
 // only PMT's own downloads are fetched through the finder

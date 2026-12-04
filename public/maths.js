@@ -161,13 +161,15 @@ window.Maths = (() => {
     const v = ta.value, i = ta.selectionStart;
     if (i < v.length && v[i] !== "\n" && v.slice(i).trim() !== "" && !/^[\s]*\n/.test(v.slice(i))) return null;   // only at the end of a line
     const line = v.slice(v.lastIndexOf("\n", i - 1) + 1, i);
-    if (!/\d/.test(line) || line.length > 160) return null;
+    if (line.length > 160 || !/[\dA-Za-zθ]/.test(line)) return null;
     const eq = line.lastIndexOf("="), tail = eq >= 0 ? line.slice(eq + 1) : line;
     let src, prefix, off = 0;                                   // off: where src starts in the line
     if (eq >= 0 && !tail.trim()) { src = line.slice(0, eq); const before = src.lastIndexOf("="); if (before >= 0) { src = src.slice(before + 1); off = before + 1; } prefix = /\s$/.test(line) ? "" : " "; }
     else { src = tail; off = eq >= 0 ? eq + 1 : 0; prefix = /\s$/.test(line) ? "= " : " = "; }
     const lineStart = v.lastIndexOf("\n", i - 1) + 1, srcAt = lineStart + off;
-    const res = evalTail(src, k => lastAnswer(ta, v, srcAt + k)); if (!res) return null;
+    const vars = varsBefore(v, srcAt);
+    if (!/\d/.test(line) && !Object.keys(vars).length) return null;
+    const res = evalTail(src, k => lastAnswer(ta, v, srcAt + k), vars); if (!res) return null;
     const out = fmtSf(res); if (out == null) return null;
     ghost.res = { ...res, out };
     return prefix + out;
@@ -191,16 +193,32 @@ window.Maths = (() => {
     return `${m.replace(/^-/, "−")}×10${conv(String(ex), SUP)}`;
   }
   // the longest stretch at the end of the line that's a sum (it may start after some words: "so the area is 3×4")
-  function evalTail(src, ansAt) {
+  // letters given a value earlier in the box: "x = 3", "so y = 2x + 1 = 7", "a = 4, b = −2.5"
+  function varsBefore(v, upto) {
+    const vars = {};
+    for (const line of v.slice(0, upto).split("\n")) for (const clause of line.split(/[,;]\s+|\s+and\s+|\s{3,}/)) {
+      const m = /^\s*(?:[A-Za-z]{2,}\s+)*([a-zA-Zθ])\s*=([^=].*)$/.exec(clause); if (!m) continue;
+      const name = m[1].toLowerCase(); if (name === "e" || name === "i") continue;
+      const last = m[2].split("=").pop().trim();
+      let val = null;
+      const plain = /^[−-]?\d[\d,]*(?:\.\d+)?$/.exec(last);
+      if (plain) { const t = last.replace(/−/g, "-").replace(/,/g, ""); val = { v: parseFloat(t), sf: t.includes(".") ? sigOf(t) : 99, int: !t.includes(".") }; }
+      else { const r = evaluateFull(last, null, vars); if (r) val = { v: r.v, sf: r.exact ? 99 : r.sf, int: !!r.exact }; }
+      if (val && isFinite(val.v)) vars[name] = val; else delete vars[name];
+    }
+    return vars;
+  }
+  function evalTail(src, ansAt, vars) {
     src = src.replace(/\s+$/, "");
     const starts = [0]; for (let k = 1; k < src.length; k++) if (/[\s(]/.test(src[k - 1]) || /[\s:,]/.test(src[k - 1])) starts.push(k);
     for (const k of starts) {
-      const piece = src.slice(k).trim(); if (!piece || !/\d|\bans\b/i.test(piece)) continue;
-      const r = evaluateFull(piece, ansAt ? () => ansAt(k) : null); if (r != null) return r;
+      const piece = src.slice(k).trim(); if (!piece) continue;
+      if (!/\d|\bans\b/i.test(piece) && !(vars && Object.keys(vars).length)) continue;
+      const r = evaluateFull(piece, ansAt ? () => ansAt(k) : null, vars); if (r != null) return r;
     }
     return null;
   }
-  function prep(s) {
+  function prep(s, keepX) {
     // fractions (small figures over small figures), roots, boxes
     for (let n = 0; n < 6; n++) {
       const t = s.replace(new RegExp(`${O}([^${O}${C}]*)${C}${FR}${O}([^${O}${C}]*)${C}`, "g"), (m, a, b) => `((${conv(a, UNSUP)})/(${conv(b, UNSUB)}))`);
@@ -212,19 +230,21 @@ window.Maths = (() => {
     if (/[ᵃ-ᶻⁱⁿʰʲʳˡˢʷˣʸ₀-₎ₐ-ₜ]/.test(s)) return null;
     s = s.replace(/(\d)\s*·\s*(\d)/g, "$1.$2")                         // 3·5 is 3.5 on UK papers
       .replace(/(\d),(\d{3})(?!\d)/g, "$1$2")
-      .replace(/(\d|\))\s*[xX]\s*(?=[\d(√∛∜π])/g, "$1*")
+      .replace(keepX ? /(\d|\))\s+[xX]\s+(?=\d)/g : /(\d|\))\s*[xX]\s*(?=[\d(√∛∜π])/g, "$1*")   // with x in use, only a spaced "3 x 4" is times
       .replace(/[×·∙]/g, "*").replace(/[÷⁄]/g, "/").replace(/[−–—]/g, "-").replace(/°/g, "").replace(/\*\*/g, "^");
     return s;
   }
   function evaluate(piece) { const r = evaluateFull(piece, null); return r ? r.v : null; }
-  function evaluateFull(piece, getAns) {
+  function evaluateFull(piece, getAns, vars) {
+    vars = vars || {}; const V = t => t.length === 1 && Object.prototype.hasOwnProperty.call(vars, t);
     // things that only look like sums: dates, times, ranges (pages 3-5), phone numbers
     const pt = piece.trim();
     if (/\d\s*\/\s*\d+\s*\/\s*\d/.test(pt) || /\d:\d/.test(pt) || /^\d+[-–]\d+$/.test(pt) || /^0\d{3,}/.test(pt)) return null;
-    const s = prep(piece); if (s == null) return null;
+    const s = prep(piece, V("x")); if (s == null) return null;
     const toks = s.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|ans|sin|cos|tan|asin|acos|atan|sqrt|ln|log|π|pi|[-+*/^()√∛∜!%]|\s+|./gi); if (!toks) return null;
     const T = toks.filter(t => !/^\s+$/.test(t)).map(t => t.toLowerCase());
-    if (T.some(t => !/^(\d+\.?\d*(e[+-]?\d+)?|\.\d+|ans|sin|cos|tan|asin|acos|atan|sqrt|ln|log|π|pi|[-+*/^()√∛∜!%])$/.test(t))) return null;
+    if (T.some(t => !V(t) && !/^(\d+\.?\d*(e[+-]?\d+)?|\.\d+|ans|sin|cos|tan|asin|acos|atan|sqrt|ln|log|π|pi|[-+*/^()√∛∜!%])$/.test(t))) return null;
+    const used = T.filter(V);
     let ans = null;
     if (T.includes("ans")) { ans = getAns ? getAns() : null; if (!ans) return null; }
     // significant figures: the numbers that are data (not exponents, not the 10 of ×10ⁿ, not small whole numbers)
@@ -238,10 +258,11 @@ window.Maths = (() => {
       const n = sigOf(t); if (dec || n >= 2) sf = Math.min(sf, n);
     }
     if (ans) sf = Math.min(sf, ans.sf || 3);
+    for (const n of used) { const x = vars[n]; if (!x.int) exact = false; if (x.sf < 99) sf = Math.min(sf, Math.max(2, x.sf)); }
     sf = sf === 99 ? 3 : Math.max(2, Math.min(6, sf));
     // a sum: at least one thing done to a number (an operator between numbers, a root, a power, a function)
     const ops = T.filter((t, k) => /^[*/^√∛∜!%]$/.test(t) || /^(sin|cos|tan|asin|acos|atan|sqrt|ln|log)$/.test(t) || ((t === "+" || t === "-") && k > 0 && /[\d)π!%]|pi/.test(T[k - 1])));
-    if (!ops.length) return null;
+    if (!ops.length && !(used.length && T.length > 1)) return null;
     let k = 0;
     const peek = () => T[k], take = () => T[k++];
     const num = t => /^[\d.]/.test(t);
@@ -251,6 +272,7 @@ window.Maths = (() => {
       if (num(t)) return parseFloat(t);
       if (t === "π" || t === "pi") return Math.PI;
       if (t === "ans") return ans.v;
+      if (V(t)) return vars[t].v;
       if (t === "(") { const v = expr(); if (take() !== ")") throw 0; return v; }
       if (t === "√" || t === "sqrt") { const v = unary(); if (v < 0) throw 0; return Math.sqrt(v); }
       if (t === "∛") return Math.cbrt(unary());
@@ -268,7 +290,7 @@ window.Maths = (() => {
         const t = peek();
         if (t === "*") { take(); v *= unary(); }
         else if (t === "/") { take(); const d = unary(); if (d === 0) throw 0; v /= d; }
-        else if (t != null && (t === "(" || t === "π" || t === "pi" || t === "ans" || /^(√|∛|∜|sqrt|sin|cos|tan|asin|acos|atan|ln|log)$/.test(t) || (num(t) && /[)π]|pi/.test(T[k - 1])))) v *= unary();   // 2π, 3(4+1), 2√3
+        else if (t != null && (t === "(" || t === "π" || t === "pi" || t === "ans" || V(t) || /^(√|∛|∜|sqrt|sin|cos|tan|asin|acos|atan|ln|log)$/.test(t) || (num(t) && /[)π]|pi/.test(T[k - 1])))) v *= unary();   // 2π, 3(4+1), 2√3
         else return v;
       }
     }

@@ -1,27 +1,48 @@
-// finder.js — the past paper finder on the home page: search Physics & Maths Tutor's A-level past papers, narrow
-// them down with tags (exam board, paper, year, series, type), and open one (which adds it to your papers).
+// finder.js — the past paper finder on the home page: search Physics & Maths Tutor's A-level past papers (or, with
+// the small GCSE switch, GCSE and IGCSE ones), narrow them down with tags (exam board, paper, tier, year, series,
+// type), and open one (which adds it to your papers).
 // The Worker reads PMT's pages (src/pmt.js); PDFs come through /api/fetch-pdf, so the finder needs an account.
 "use strict";
 (() => {
-  const F = { subjects: null, res: null, sel: {}, sort: "new", loading: false };
-  const GROUPS = [["level", "Level"], ["board", "Exam board"], ["paper", "Paper"], ["year", "Year"], ["series", "Series"], ["kind", "Type"]];
+  const F = { subjects: null, res: null, sel: {}, sort: "new", loading: false, level: "alevel" };
+  const GROUPS = [["level", "Level"], ["board", "Exam board"], ["paper", "Paper"], ["tier", "Tier"], ["year", "Year"], ["series", "Series"], ["kind", "Type"]];
   const el = id => document.getElementById(id);
   const note = (t, err) => { const n = el("pfNote"); n.textContent = t || ""; n.classList.toggle("err", !!err); };
   try { Object.assign(F, JSON.parse(localStorage.getItem("pfPrefs") || "{}"), { subjects: null, res: null, loading: false }); } catch (e) {}
-  const savePf = () => { try { localStorage.setItem("pfPrefs", JSON.stringify({ subj: F.subj || "", q: F.q || "", sel: F.sel, sort: F.sort })); } catch (e) {} };
+  const savePf = () => { try { localStorage.setItem("pfPrefs", JSON.stringify({ subj: F.subj || "", q: F.q || "", sel: F.sel, sort: F.sort, level: F.level })); } catch (e) {} };
   const call = async path => { const r = await fetch(path, { headers: { authorization: "Bearer " + (localStorage.getItem("token") || "") }, credentials: "same-origin" }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `Something went wrong (${r.status})`); return j; };
 
+  // A level (the default) or GCSE: a small switch beside the search. GCSE mode lists PMT's GCSE and IGCSE subjects
+  // and offers quick searches such as Edexcel IGCSE Maths A (4MA1)
+  const GCSE_PRESETS = [["Edexcel IGCSE Maths A", "edexcel igcse maths a"], ["IGCSE Maths A Higher", "edexcel igcse maths a higher"], ["IGCSE Further Pure", "edexcel igcse further maths"], ["IGCSE Maths B", "edexcel igcse maths b"], ["Edexcel GCSE Maths", "edexcel maths"], ["AQA GCSE Maths", "aqa maths"]];
+  function showLevel() {
+    const g = F.level === "gcse";
+    for (const b of document.querySelectorAll("#pfLevel button")) b.setAttribute("aria-pressed", String(b.dataset.level === F.level));
+    el("pfQ").placeholder = g ? "e.g. Edexcel IGCSE maths A paper 1 higher 2022" : "e.g. AQA physics paper 1 2019 mark scheme";
+    const sm = document.querySelector("#finder > summary small"); if (sm) sm.textContent = g ? "GCSE and IGCSE papers from Physics & Maths Tutor" : "A-level papers from Physics & Maths Tutor";
+    const pr = el("pfPresets"); pr.hidden = !g;
+    pr.innerHTML = g ? GCSE_PRESETS.map(([t, q]) => `<button type="button" class="pftag" data-q="${esc(q)}">${esc(t)}</button>`).join("") : "";
+    for (const b of pr.querySelectorAll("button")) b.onclick = () => { el("pfQ").value = b.dataset.q; el("pfSubj").value = ""; search(); };
+  }
+  function setLevel(level, keep) {
+    if (level === F.level) return;
+    F.level = level; F.subjects = null;
+    if (!keep) { F.res = null; F.sel = {}; F.subj = ""; F.q = ""; el("pfQ").value = ""; el("pfList").innerHTML = ""; el("pfTags").innerHTML = ""; note(""); }
+    el("pfSubj").innerHTML = `<option value="">Subject…</option>`;
+    showLevel(); savePf(); loadSubjects();
+  }
   async function loadSubjects() {
     if (F.subjects || !(window.Sync && Sync.user)) return;
+    const g = F.level === "gcse", mock = `<option value="${MOCKS}">Physics mock papers (Save My Exams)</option>`;
     try {
-      const j = await apiGet("/api/pmt/subjects"); F.subjects = j.subjects || [];
-      const s = el("pfSubj"); s.innerHTML = `<option value="">Subject…</option>` + F.subjects.map(x => `<option value="${esc(x.href)}">${esc(x.name.replace(/^a[- ]level\s*/i, ""))}</option>`
-        + (/^(a[- ]level\s*)?physics$/i.test(x.name.trim()) ? `<option value="${MOCKS}">Physics mock papers (Save My Exams)</option>` : "")).join("");
-      if (!F.subjects.some(x => /^(a[- ]level\s*)?physics$/i.test(x.name.trim()))) s.insertAdjacentHTML("beforeend", `<option value="${MOCKS}">Physics mock papers (Save My Exams)</option>`);
+      const j = await apiGet("/api/pmt/subjects" + (g ? "?level=gcse" : "")); F.subjects = j.subjects || [];
+      const s = el("pfSubj"); s.innerHTML = `<option value="">Subject…</option>` + F.subjects.map(x => `<option value="${esc(x.href)}">${esc(x.name.replace(/^(a[- ]level|i?gcse)\s*/i, ""))}</option>`
+        + (!g && /^(a[- ]level\s*)?physics$/i.test(x.name.trim()) ? mock : "")).join("");
+      if (!g && !F.subjects.some(x => /^(a[- ]level\s*)?physics$/i.test(x.name.trim()))) s.insertAdjacentHTML("beforeend", mock);
       if (F.subj) s.value = F.subj;
     } catch (e) {
       note("Couldn't load the subjects: " + e.message, true);
-      el("pfSubj").insertAdjacentHTML("beforeend", `<option value="${MOCKS}">Physics mock papers (Save My Exams)</option>`);
+      if (!g) el("pfSubj").insertAdjacentHTML("beforeend", mock);
     }
   }
   // the account's API helper (adds the sign-in token); falls back to a plain fetch
@@ -82,13 +103,15 @@
     if (!q && !subj) { note("Pick a subject or type a search."); return; }
     F.q = q; F.subj = subj; F.loading = true; note("Looking on Physics & Maths Tutor…"); el("pfList").innerHTML = ""; el("pfTags").innerHTML = "";
     try {
-      const r = await apiGet("/api/pmt/search?q=" + encodeURIComponent(q) + "&subject=" + encodeURIComponent(subj));
+      const r = await apiGet("/api/pmt/search?q=" + encodeURIComponent(q) + "&subject=" + encodeURIComponent(subj) + (F.level === "gcse" ? "&level=gcse" : ""));
       F.res = r;
+      if (r.level && r.level !== F.level) setLevel(r.level, true);   // "igcse …" typed in A level mode switches to GCSE
       if (r.subjectHref && el("pfSubj").value !== r.subjectHref) { el("pfSubj").value = r.subjectHref; F.subj = r.subjectHref; }
       // words in the search become selected tags; a new subject clears old tags
       F.sel = {};
       const h = r.hints || {};
       for (const [g] of GROUPS) {
+        if (Array.isArray(h[g])) { if (h[g].length) F.sel[g] = h[g]; continue; }   // GCSE boards: every one the words fit
         const want = String(h[g] || "").toLowerCase(); if (!want) continue;
         const vals = [...new Set(r.results.map(x => x[g]).filter(Boolean))];
         const hit = g === "paper" ? vals.filter(v => new RegExp(`\\b0?${want}\\b`, "i").test(v)) : vals.filter(v => v.toLowerCase() === want);
@@ -133,7 +156,7 @@
     const ul = el("pfList"); ul.innerHTML = "";
     for (const x of list.slice(0, 120)) {
       const li = document.createElement("li");
-      const head = [x.board, [x.level === "AS" ? "AS" : "", x.paper].filter(Boolean).join(" ") || (x.level === "AS" ? "AS" : ""), [x.series, x.year].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || x.title;
+      const head = [x.board, [x.level === "AS" ? "AS" : "", x.paper].filter(Boolean).join(" ") || (x.level === "AS" ? "AS" : ""), x.tier, [x.series, x.year].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || x.title;
       li.innerHTML = `<div class="pfinfo"><b>${esc(head)}</b><span class="pfkind k-${esc(x.kind.split(" ")[0].toLowerCase())}">${esc(x.kind)}</span><small>${esc(r.subject)} · ${esc(x.title)}</small></div>
         ${x.smx ? "" : `<a class="pfsrc" href="${esc(x.url)}" target="_blank" rel="noopener" title="Open on Physics &amp; Maths Tutor">PMT ↗</a>`}<button type="button" class="pfopen">Add &amp; open</button>`;
       li.querySelector(".pfopen").onclick = () => x.smx ? openMock(x) : openLink(x.url, x.name);
@@ -143,6 +166,9 @@
   }
 
   el("pfForm").addEventListener("submit", e => { e.preventDefault(); search(); });
+  for (const b of document.querySelectorAll("#pfLevel button")) b.addEventListener("click", () => setLevel(b.dataset.level));
+  if (F.level !== "gcse") F.level = "alevel";
+  showLevel();
   el("pfSubj").addEventListener("change", () => { if (el("pfSubj").value) { el("pfQ").value = ""; search(); } });   // a new subject: all its papers
   el("finder").addEventListener("toggle", () => {
     try { localStorage.setItem("pfOpen", el("finder").open ? "1" : "0"); } catch (e) {}
